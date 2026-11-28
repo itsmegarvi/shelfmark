@@ -23,7 +23,8 @@ export const parseShare = ({ title, text, url } = {}) => {
   const foundUrl = found ? found[0].replace(/[)\].,;!?'"]+$/, '') : '';
   const u = String(url || '').trim() || foundUrl;
   // Only the URL comes out of the text; the title is stripped just to classify the share.
-  const body = (found ? String(text).replace(foundUrl, ' ') : String(text || '')).replace(/\s+/g, ' ').trim();
+  const body = (found ? String(text).replace(foundUrl, ' ') : String(text || ''))
+    .replace(/\(\s*\)|\[\s*\]/g, ' ').replace(/\s+([.,;:!?])/g, '$1').replace(/\s+/g, ' ').trim();
   const rest = t ? body.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ') : body;
   if (wordCount(rest) >= 3) return { kind: 'highlight', url: u || null, text: body, title: t };
   if (u) return { kind: 'essay', url: u, text: '', title: t };
@@ -56,3 +57,16 @@ export const newEssay = ({ url, title, author, site, words } = {}, now = Date.no
 });
 
 export const showEssaysIntro = (settings, essaysCount) => !(settings && settings.essaysIntroSeen) && essaysCount === 0;
+
+// Chapters, essays and words per day. Chapters are net over non-backfill logs; words = chapters x wpc + essay words.
+// wpcOf(novelId) -> words per chapter.
+export const perDayReading = (logs, essays, wpcOf) => {
+  const out = {};
+  const at = (day) => (out[day] ||= { chapters: 0, essays: 0, words: 0 });
+  for (const l of logs) if (!l.backfill) { const e = at(l.day); e.chapters += l.chapters; e.words += l.chapters * wpcOf(l.novelId); }
+  for (const r of essayReads(essays)) { const e = at(r.day); e.essays++; e.words += r.words; }
+  return out;
+};
+
+// 1 when the day has a net chapter or an essay read, else 0. Feeds streakInfo / weekStrip.
+export const readingDays = (rich) => Object.fromEntries(Object.entries(rich).map(([d, v]) => [d, v.chapters > 0 || v.essays > 0 ? 1 : 0]));

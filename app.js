@@ -1,4 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
+import { perDayReading, readingDays } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -199,12 +200,14 @@ const lib = { status: 'reading', source: 'all', q: '', sort: 'updated' };
 $('#search').addEventListener('input', (e) => { lib.q = e.target.value.trim().toLowerCase(); renderLibrary(); });
 $('#sort').addEventListener('change', (e) => { lib.sort = e.target.value; renderLibrary(); });
 
+const richDays = (ls) => perDayReading(ls, Object.values(state.essays || {}), (id) => wpcOf(state.novels[id]));
+
 function renderStreakCard() {
   const card = $('#streakCard'), list = novels();
   card.classList.toggle('hidden', !list.length);
   if (!list.length) return;
-  const perDay = perDayChapters(logs()), today = dayStr();
-  const info = streakInfo(perDay, today), nudge = streakNudge(info);
+  const today = dayStr(), rich = richDays(logs()), perDay = readingDays(rich);
+  const info = streakInfo(perDay, today), nudge = streakNudge({ ...info, chaptersToday: Math.max(0, rich[today]?.chapters || 0), essaysToday: rich[today]?.essays || 0 });
   card.setAttribute('aria-label', `Reading streak: ${info.current} ${info.current === 1 ? 'day' : 'days'}. Open calendar`);
   card.innerHTML = `
     <span class="streak-row"><span><span class="streak-big">🔥 ${info.current}</span> <span class="streak-meta">day streak</span></span><span class="streak-meta">Best ${info.best} ›</span></span>
@@ -213,13 +216,13 @@ function renderStreakCard() {
 }
 
 function openStreakSheet(ym) {
-  const all = logs(), perDay = perDayChapters(all), today = dayStr();
-  const info = streakInfo(perDay, today), nudge = streakNudge(info);
-  const cal = monthCalendar(perDay, ym, today, firstLogDay(all)?.slice(0, 7) ?? null);
+  const all = logs(), today = dayStr(), rich = richDays(all);
+  const info = streakInfo(readingDays(rich), today), nudge = streakNudge({ ...info, chaptersToday: Math.max(0, rich[today]?.chapters || 0), essaysToday: rich[today]?.essays || 0 });
+  const cal = monthCalendar(rich, ym, today, firstLogDay(all)?.slice(0, 7) ?? null);
   $('#streakTitle').textContent = `🔥 ${info.current} day streak`;
   const cells = cal.cells.map((c) => {
     if (c.isFuture) return '<span class="future"></span>';
-    const title = `${new Date(c.d + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: ${c.chapters} chapter${c.chapters === 1 ? '' : 's'}`;
+    const title = `${new Date(c.d + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: ${[c.chapters > 0 || !c.essays ? `${c.chapters} chapter${c.chapters === 1 ? '' : 's'}` : '', c.essays > 0 ? `${c.essays} essay${c.essays === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}`;
     return `<span class="${[c.level ? 'l' + c.level : '', c.isToday ? 'today' : ''].filter(Boolean).join(' ')}" title="${esc(title)}">${c.day}</span>`;
   });
   $('#streakBody').innerHTML = `
@@ -233,7 +236,7 @@ function openStreakSheet(ym) {
     <div class="stats">
       <div class="stat"><b>${info.best}</b><span>best streak</span></div>
       <div class="stat"><b>${cal.daysRead}</b><span>days read</span></div>
-      <div class="stat"><b>${cal.chPerDay.toFixed(1)}</b><span>ch / day</span></div>
+      <div class="stat"><b>${num(cal.wordsPerDay)}</b><span>words / day</span></div>
     </div>`;
   const dlg = $('#streakDialog');
   if (!dlg.open) dlg.showModal();
@@ -843,7 +846,7 @@ function computeRecap(from, to, allTime) {
 
   return { from, to, chapters, words, backfillCh, top, bySource, tags, perDay, activeDays, longest, completed, started, spanDays, inRangeCh: chapters - backfillCh };
 }
-const currentStreak = () => streakInfo(perDayChapters(logs()), dayStr()).current;
+const currentStreak = () => streakInfo(readingDays(richDays(logs())), dayStr()).current;
 function chartSvg(r) {
   const span = daysBetween(r.from, r.to) + 1;
   let buckets = [];

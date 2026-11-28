@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normUrl, parseShare, showEssaysIntro, essayReads, unlinkHighlights, relinkHighlights, newEssay } from '../essays.js';
+import { normUrl, parseShare, showEssaysIntro, essayReads, unlinkHighlights, relinkHighlights, newEssay, perDayReading, readingDays } from '../essays.js';
+import { perDayChapters } from '../stats.js';
+import { log } from './fixtures.mjs';
 
 test('normUrl strips noise', () => {
   assert.equal(normUrl('https://www.Example.com/post/?utm_source=x&id=3#:~:text=hi'), 'example.com/post?id=3');
@@ -88,4 +90,28 @@ test('newEssay', () => {
   assert.equal(e.addedAt, 5);
   assert.equal(e.fav, false);
   assert.equal(e.favAt, null);
+});
+
+test('parseShare tidies the gap left by the removed URL', () => {
+  const r = parseShare({ text: 'A long enough passage right here (https://e.com/a).' });
+  assert.equal(r.text, 'A long enough passage right here.');
+  assert.equal(r.url, 'https://e.com/a');
+});
+
+const E = (id, readDay, words, o = {}) => ({ id, status: 'read', readDay, words, ...o });
+test('perDayReading merges chapters, essays and words', () => {
+  const logs = [log('a', '2026-11-27', 2), log('a', '2026-11-27', 40, { backfill: true })];
+  assert.deepEqual(perDayReading(logs, [E('x', '2026-11-27', 3000), E('y', '2026-11-28', 500), E('z', '2026-11-28', 9, { deleted: true })], () => 1000),
+    { '2026-11-27': { chapters: 2, essays: 1, words: 5000 }, '2026-11-28': { chapters: 0, essays: 1, words: 500 } });
+});
+test('unknown words still a reading day', () => {
+  const rich = perDayReading([], [E('x', '2026-11-28', null)], () => 1000);
+  assert.deepEqual(rich, { '2026-11-28': { chapters: 0, essays: 1, words: 0 } });
+  assert.deepEqual(readingDays(rich), { '2026-11-28': 1 });
+});
+test('no essays: reading days equal chapter days', () => {
+  const logs = [log('a', '2026-11-26', 1), log('a', '2026-11-27', 2), log('a', '2026-11-27', -2), log('a', '2026-11-28', 3), log('a', '2026-11-25', 9, { backfill: true })];
+  const rd = readingDays(perDayReading(logs, [], () => 1000));
+  const old = perDayChapters(logs);
+  for (const d of Object.keys(old)) assert.equal(rd[d] || 0, old[d] > 0 ? 1 : 0, d);
 });
