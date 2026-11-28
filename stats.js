@@ -64,13 +64,15 @@ export function weekStrip(perDay, today) {
   });
 }
 
-export function streakNudge({ current, readToday, chaptersToday, essaysToday = 0 }) {
+export function streakNudge({ current, readToday, chaptersToday, essaysToday = 0, hasEssays = true }) {
   if (readToday) {
     const parts = [];
     if (chaptersToday > 0) parts.push(`${chaptersToday} chapter${chaptersToday === 1 ? '' : 's'}`);
     if (essaysToday > 0) parts.push(`${essaysToday} essay${essaysToday === 1 ? '' : 's'}`);
     return { text: ['✓ Read today', ...parts].join(' · '), tone: 'good' };
   }
+  // A user who never saved an essay sees the v1.6.0 copy.
+  if (!hasEssays) return { text: current ? `Read 1 chapter today to make it ${current + 1}` : 'Read a chapter to start a streak', tone: 'accent' };
   return { text: current ? `Read a chapter or an essay today to make it ${current + 1}` : 'Read something to start a streak', tone: 'accent' };
 }
 

@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
+import { essayFilterOptions, earliestReadYm, showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -211,11 +211,12 @@ function hideToastLayer(t) {
 const lib = { status: 'reading', source: 'all', q: '', sort: 'updated' };
 let libSide = (() => { try { return localStorage.getItem('shelfmark:libSide') === 'essays' ? 'essays' : 'novels'; } catch { return 'novels'; } })();
 let essayChip = 'toread';
-function setLibSide(side) {
+function setLibSide(side, { stamp = true } = {}) {
   libSide = side === 'essays' ? 'essays' : 'novels';
   try { localStorage.setItem('shelfmark:libSide', libSide); } catch {}
   // Opening the Essays side counts as discovering it. Stamped here, on the user action, never during render.
-  if (libSide === 'essays' && !state.settings.essaysIntroSeen) putSettings({ essaysIntroSeen: true });
+  // The share flow passes stamp:false: it runs at boot, and a fresh settings.updatedAt would beat newer cloud settings.
+  if (stamp && libSide === 'essays' && !state.settings.essaysIntroSeen) putSettings({ essaysIntroSeen: true });
   renderLibrary();
 }
 // The + button (and the empty-state buttons) add whatever the current side shows.
@@ -240,7 +241,7 @@ function renderStreakCard() {
   card.classList.toggle('hidden', !list.length);
   if (!list.length) return;
   const today = dayStr(), rich = richDays(logs()), perDay = readingDays(rich);
-  const info = streakInfo(perDay, today), nudge = streakNudge({ ...info, chaptersToday: Math.max(0, rich[today]?.chapters || 0), essaysToday: rich[today]?.essays || 0 });
+  const info = streakInfo(perDay, today), nudge = streakNudge({ ...info, chaptersToday: Math.max(0, rich[today]?.chapters || 0), essaysToday: rich[today]?.essays || 0, hasEssays: hasEssays() });
   card.setAttribute('aria-label', `Reading streak: ${info.current} ${info.current === 1 ? 'day' : 'days'}. Open calendar`);
   card.innerHTML = `
     <span class="streak-row"><span><span class="streak-big">🔥 ${info.current}</span> <span class="streak-meta">day streak</span></span><span class="streak-meta">Best ${info.best} ›</span></span>
@@ -250,8 +251,8 @@ function renderStreakCard() {
 
 function openStreakSheet(ym) {
   const all = logs(), today = dayStr(), rich = richDays(all);
-  const info = streakInfo(readingDays(rich), today), nudge = streakNudge({ ...info, chaptersToday: Math.max(0, rich[today]?.chapters || 0), essaysToday: rich[today]?.essays || 0 });
-  const cal = monthCalendar(rich, ym, today, firstLogDay(all)?.slice(0, 7) ?? null);
+  const info = streakInfo(readingDays(rich), today), nudge = streakNudge({ ...info, chaptersToday: Math.max(0, rich[today]?.chapters || 0), essaysToday: rich[today]?.essays || 0, hasEssays: hasEssays() });
+  const cal = monthCalendar(rich, ym, today, earliestReadYm(firstLogDay(all), liveEssays()));
   $('#streakTitle').textContent = `🔥 ${info.current} day streak`;
   const cells = cal.cells.map((c) => {
     if (c.isFuture) return '<span class="future"></span>';
@@ -437,6 +438,7 @@ function safeChartHtml(c, ctx, colors, opts) {
   const note = (msg) => (opts?.mini ? `<div class="muted chart-empty">${msg}</div>` : `<div class="empty chart-empty">${msg}</div>`);
   if (!isSupportedChart(c)) return note('Needs a newer version of Shelfmark');
   if (c.groupBy === 'type' && ctx.scope !== 'all') return note('Switch to All to see this chart');
+  if (ctx.scope === 'essays' && c.measure === 'chapters') return note("Essays don't have chapters — try Words or Titles");
   try { return chartHtml(c, aggregate(c, ctx), colors, { ...opts, titles: titlesOn() }); }
   catch (err) { console.error('chart render failed', c.id, err); return note("Couldn't draw this chart"); }
 }
@@ -458,7 +460,10 @@ function ccRender({ keepName } = {}) {
   if (pieChip) { pieChip.disabled = d.groupBy === 'month'; pieChip.title = pieChip.disabled ? 'Month is always drawn as columns' : ''; }
   $('#ccCustom').hidden = d.period !== 'custom';
   const tags = collectTags(novels());
-  const sets = { status: titlesOn() ? [...STATUSES, ['essay', 'Essay']] : STATUSES, source: state.settings.sources.map((s) => [s, s]), tag: tags.map((t) => [t, t]) };
+  const eo = titlesOn() ? essayFilterOptions(liveEssays()) : { sites: [], tags: [] };
+  const merge = (a, b) => [...new Set([...a, ...b])].sort((x, y) => x.localeCompare(y));
+  const sources = titlesOn() ? merge(state.settings.sources, eo.sites) : state.settings.sources;
+  const sets = { status: titlesOn() ? [...STATUSES, ['essay', 'Essay']] : STATUSES, source: sources.map((s) => [s, s]), tag: merge(tags, eo.tags).map((t) => [t, t]) };
   for (const [key, label] of [['status', 'Status'], ['source', 'Source'], ['tag', 'Tag']]) {
     const box = $('#cc' + label, dlg), sel = d.filters[key] || [];
     $('summary', box).textContent = `${label}: ${sel.length ? sel.length + ' selected' : 'any'}`;
@@ -1064,18 +1069,27 @@ $('#deleteEssay').addEventListener('click', () => {
 /* ---- Share target: Android "Share" -> ./?title=&text=&url= ---- */
 // A new To read essay from a shared link. Title is the share's (or the host); a Worker, if set, fills the rest quietly.
 function createSharedEssay(url, title, { silent } = {}) {
-  const rec = { ...newEssay({ url, title: title || hostOf(url) || url }), id: newId() };
+  const created = title || hostOf(url) || url;
+  const rec = { ...newEssay({ url, title: created }), id: newId() };
   essayChip = 'toread';
   put('essays', rec, { silent });
   if (fetcher() && isHttp(url)) {
     fetchEssayInfo(url).then((info) => {
       const cur = state.essays[rec.id];
       if (!cur || cur.deleted) return;
+      // Only fill gaps; the title only if the user hasn't edited it since the share created it.
       const patch = {};
-      if (info.title && !title) patch.title = info.title;
+      if (info.title && !title && cur.title === created) patch.title = info.title;
       if (info.author && !cur.author) patch.author = info.author;
       if (info.site && !cur.site) patch.site = info.site;
       if (info.words && !cur.words) patch.words = info.words;
+      // The sheet may be open on this essay: fill its empty fields too, or a later Save would blank the fetched values.
+      if (ed.open && ef.id.value === rec.id) {
+        if (patch.title && ef.title.value.trim() === created) ef.title.value = patch.title;
+        if (info.author && !ef.author.value.trim()) ef.author.value = info.author;
+        if (info.site && !ef.site.value.trim()) ef.site.value = info.site;
+        if (info.words && !ef.words.value.trim()) ef.words.value = info.words;
+      }
       if (Object.keys(patch).length) put('essays', { ...cur, ...patch });
     }).catch(() => {});
   }
@@ -1084,9 +1098,14 @@ function createSharedEssay(url, title, { silent } = {}) {
 async function handleShare() {
   const q = new URLSearchParams(location.search);
   if (!['title', 'text', 'url'].some((k) => q.has(k))) return;
+  try { await runShare(q); } catch (err) { console.error('share failed', err); toast("Couldn't save the shared item"); }
+}
+async function runShare(q) {
   const share = parseShare({ title: q.get('title'), text: q.get('text'), url: q.get('url') });
   history.replaceState(null, '', './'); // a reload must never re-import
-  setLibSide('essays'); // also stamps essaysIntroSeen: sharing proves the user found the feature
+  if (share.kind === 'none') return toast('Nothing to save from that share');
+  // No settings stamp: this runs at boot, before the first sync. A saved essay already hides the intro card.
+  setLibSide('essays', { stamp: false });
   // Signed-in users may have this page on another device: let the first sync land (max 4 s) before the duplicate check.
   await Promise.race([syncReady, new Promise((r) => setTimeout(r, 4000))]);
   const plan = planShare(share, liveEssays());

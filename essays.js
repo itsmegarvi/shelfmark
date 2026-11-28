@@ -16,19 +16,49 @@ export const normUrl = (u) => {
 
 const wordCount = (s) => (String(s).match(/[\p{L}\p{N}]+/gu) || []).length;
 
+// Trailing punctuation is not part of a URL; a closing ")" only is when the URL's own parentheses are unbalanced.
+const trimUrl = (u) => {
+  for (;;) {
+    const t = /\)$/.test(u) && (u.match(/\)/g) || []).length > (u.match(/\(/g) || []).length ? u.slice(0, -1) : u.replace(/[\].,;!?'"]+$/, '');
+    if (t === u) return u;
+    u = t;
+  }
+};
+
 // Android share-target payload -> what to create.
 export const parseShare = ({ title, text, url } = {}) => {
   const t = String(title || '').trim();
-  const found = String(text || '').match(/https?:\/\/\S+/);
-  const foundUrl = found ? found[0].replace(/[)\].,;!?'"]+$/, '') : '';
-  const u = String(url || '').trim() || foundUrl;
-  // Only the URL comes out of the text; the title is stripped just to classify the share.
-  const body = (found ? String(text).replace(foundUrl, ' ') : String(text || ''))
-    .replace(/\(\s*\)|\[\s*\]/g, ' ').replace(/\s+([.,;:!?])/g, '$1').replace(/\s+/g, ' ').trim();
-  const rest = t ? body.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ') : body;
+  const raw = String(text || '');
+  // Chrome appends the page URL at the end, so the last link is the page; earlier ones belong to the quote.
+  const all = [...raw.matchAll(/https?:\/\/\S+/g)];
+  const last = all.length ? all[all.length - 1] : null;
+  const foundUrl = last ? trimUrl(last[0]) : '';
+  const given = String(url || '').trim();
+  const u = given || foundUrl;
+  // Only the page URL comes out of the text; the title is stripped just to classify the share.
+  const strip = last && (!given || normUrl(given) === normUrl(foundUrl));
+  const cut = strip ? raw.slice(0, last.index) + ' ' + raw.slice(last.index + foundUrl.length) : raw;
+  const body = cut
+    .replace(/\(\s*\)|\[\s*\]/g, ' ').replace(/[ \t]+([.,;:!?])/g, '$1').replace(/[ \t]+/g, ' ')
+    .replace(/ ?\r?\n ?/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  const flat = body.replace(/\s+/g, ' ');
+  const rest = t ? flat.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ') : flat;
   if (wordCount(rest) >= 3) return { kind: 'highlight', url: u || null, text: body, title: t };
   if (u) return { kind: 'essay', url: u, text: '', title: t };
   return { kind: 'none', url: null, text: '', title: t };
+};
+
+// Source / Tag options for the chart editor: the novels' values plus live essays' sites and tags, deduplicated and sorted.
+export const essayFilterOptions = (essays) => {
+  const sort = (a) => [...new Set(a)].sort((x, y) => x.localeCompare(y));
+  const ls = essays.filter(live);
+  return { sites: sort(ls.map((e) => e.site).filter(Boolean)), tags: sort(ls.flatMap((e) => e.tags || [])) };
+};
+
+// Earliest YYYY-MM among the first non-backfill log day and essay read days (null if none).
+export const earliestReadYm = (firstLog, essays) => {
+  const days = [firstLog, ...essays.filter((e) => live(e) && e.status === 'read' && e.readDay).map((e) => e.readDay)].filter(Boolean).sort();
+  return days.length ? days[0].slice(0, 7) : null;
 };
 
 // Local-day string; kept here so essays.js imports nothing (stats.js imports this file).

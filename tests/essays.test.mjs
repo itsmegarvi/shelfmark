@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normUrl, parseShare, planShare, showEssaysIntro, essayReads, unlinkHighlights, relinkHighlights, newEssay, perDayReading, readingDays, highlightMatches, sortHighlights, historyRows } from '../essays.js';
+import { essayFilterOptions, earliestReadYm, normUrl, parseShare, planShare, showEssaysIntro, essayReads, unlinkHighlights, relinkHighlights, newEssay, perDayReading, readingDays, highlightMatches, sortHighlights, historyRows } from '../essays.js';
 import { perDayChapters } from '../stats.js';
 import { log } from './fixtures.mjs';
 
@@ -214,4 +214,36 @@ test('historyRows interleaves logs and essay reads, day desc then timestamp desc
 test('historyRows with no essays keeps the v1.6.0 order', () => {
   const logs = [log('n', '2026-01-01', 1, { createdAt: 1 }), log('n', '2026-01-02', 1, { createdAt: 2 })];
   assert.deepEqual(historyRows(logs, []).map((r) => r.id), [logs[1].id, logs[0].id]);
+});
+
+test('parseShare: the last URL is the page; links inside the quote stay', () => {
+  const r = parseShare({ text: 'See https://other.com/x for why attention matters so much.\nhttps://e.com/a' });
+  assert.equal(r.kind, 'highlight');
+  assert.equal(r.url, 'https://e.com/a');
+  assert.equal(r.text, 'See https://other.com/x for why attention matters so much.');
+});
+test('parseShare: a closing paren is trimmed only when unbalanced', () => {
+  assert.equal(parseShare({ url: 'https://en.wikipedia.org/wiki/Mercury_(planet)' }).url, 'https://en.wikipedia.org/wiki/Mercury_(planet)');
+  assert.equal(parseShare({ text: 'https://en.wikipedia.org/wiki/Mercury_(planet)' }).url, 'https://en.wikipedia.org/wiki/Mercury_(planet)');
+  assert.equal(parseShare({ text: 'Some long enough passage here (https://e.com/a_(b)).' }).url, 'https://e.com/a_(b)');
+  assert.equal(parseShare({ text: 'Some long enough passage here (https://e.com/a).' }).url, 'https://e.com/a');
+});
+test('parseShare: highlight keeps line breaks, collapses runs of spaces and 3+ newlines', () => {
+  const r = parseShare({ text: 'First   line of\tthe passage\n\n\n\nSecond line goes here\nhttps://e.com/a' });
+  assert.equal(r.text, 'First line of the passage\n\nSecond line goes here');
+});
+test('essayFilterOptions: live essays only, deduped, sorted', () => {
+  const es = [
+    { site: 'b.com', tags: ['x', 'a'] }, { site: 'a.com', tags: ['a'] }, { site: 'b.com', tags: [] },
+    { site: 'gone.com', tags: ['zz'], deleted: true }, { site: '', tags: [] },
+  ];
+  assert.deepEqual(essayFilterOptions(es), { sites: ['a.com', 'b.com'], tags: ['a', 'x'] });
+  assert.deepEqual(essayFilterOptions([]), { sites: [], tags: [] });
+});
+test('earliestReadYm: earliest of first log and essay read days', () => {
+  const es = [{ status: 'read', readDay: '2026-03-04' }, { status: 'toread', readDay: null }, { status: 'read', readDay: '2026-01-09', deleted: true }];
+  assert.equal(earliestReadYm('2026-05-02', es), '2026-03');
+  assert.equal(earliestReadYm('2026-02-02', es), '2026-02');
+  assert.equal(earliestReadYm(null, es), '2026-03');
+  assert.equal(earliestReadYm(null, []), null);
 });

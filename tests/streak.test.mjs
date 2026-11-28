@@ -74,3 +74,10 @@ test('past month: no future cells, full-month average, bounded prev', () => {
   assert.equal(c.prevYm, null);
   assert.equal(c.nextYm, '2026-10');
 });
+
+test('nudges: zero-essay users keep the v1.6.0 copy', () => {
+  assert.deepEqual(streakNudge({ current: 12, readToday: false, chaptersToday: 0, hasEssays: false }), { text: 'Read 1 chapter today to make it 13', tone: 'accent' });
+  assert.deepEqual(streakNudge({ current: 0, readToday: false, chaptersToday: 0, hasEssays: false }), { text: 'Read a chapter to start a streak', tone: 'accent' });
+  assert.deepEqual(streakNudge({ current: 3, readToday: true, chaptersToday: 2, hasEssays: false }), { text: '✓ Read today · 2 chapters', tone: 'good' });
+  assert.deepEqual(streakNudge({ current: 12, readToday: false, chaptersToday: 0, hasEssays: true }), { text: 'Read a chapter or an essay today to make it 13', tone: 'accent' });
+});
