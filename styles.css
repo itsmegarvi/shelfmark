@@ -230,6 +230,17 @@ dialog form { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
 .hbar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hbar .val { color: var(--muted); font-variant-numeric: tabular-nums; }
 .hbar .track { grid-column: 1 / -1; height: 8px; }
+.chart.mini { height: 60px; }
+.hbars.mini { gap: 4px; }
+.hbars.mini .track { height: 6px; }
+.pie { width: 160px; height: 160px; display: block; margin: 0 auto; }
+.pie.mini { width: 90px; height: 90px; }
+.pie-legend { list-style: none; padding: 0; margin: 10px 0 0; display: grid; gap: 6px; font-size: 13px; }
+.pie-legend li { display: flex; align-items: center; gap: 8px; }
+.pie-legend i { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.pie-legend .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pie-legend .val { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chart-empty { padding: 18px 0; text-align: center; }
 .recap-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 
 /* history */

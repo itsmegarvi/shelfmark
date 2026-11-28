@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar } from './stats.js';
+import { esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
 const CFG_KEY = 'shelfmark:fbconfig';
@@ -660,19 +660,7 @@ function chartSvg(r) {
     }
     if (buckets.length > 36) buckets = buckets.slice(-36);
   }
-  const W = 600, H = 160, padB = 20, padT = 14;
-  const max = Math.max(1, ...buckets.map((b) => b.v));
-  const bw = W / buckets.length;
-  const every = Math.ceil(buckets.length / 12);
-  const bars = buckets.map((b, i) => {
-    const h = (b.v / max) * (H - padB - padT);
-    const x = i * bw + bw * 0.15;
-    return `<rect class="bar" x="${x.toFixed(1)}" y="${(H - padB - h).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${Math.max(b.v ? 2 : 0, h).toFixed(1)}" rx="2"><title>${esc(b.k)}: ${b.v} ch</title></rect>` +
-      (i % every === 0 ? `<text class="axis" x="${(i * bw + bw / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle">${esc(b.label)}</text>` : '');
-  }).join('');
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Chapters over time">
-    <line class="grid" x1="0" x2="${W}" y1="${H - padB}" y2="${H - padB}"/>
-    <text class="axis" x="0" y="10">${max} ch</text>${bars}</svg>`;
+  return columnsSvg(buckets.map((b) => ({ key: b.k, label: b.label, value: b.v })), (v) => v + ' ch', { label: 'Chapters over time' });
 }
 function renderRecap() {
   $('#periodChips').innerHTML = PERIODS.map(([k, l]) => `<button class="chip ${period === k ? 'active' : ''}" data-p="${k}">${l}</button>`).join('');

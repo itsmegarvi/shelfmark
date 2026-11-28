@@ -101,3 +101,19 @@ test('chartName', () => {
   const d = (n) => new Date(2026, 10, n).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   assert.equal(chartName({ ...BUILTIN_CHART, period: 'custom', from: '2026-11-01', to: '2026-11-10' }), `Chapters by novel · ${d(1)} – ${d(10)}`);
 });
+
+test('status split: missing status falls back to Unknown without throwing', () => {
+  const U = novel({ id: 'u', title: 'No Status', status: undefined });
+  const r = agg({ groupBy: 'status' }, { ...ctx, novels: [A, B, C, U], logs: [...logs, log('u', '2026-11-05', 2)] });
+  assert.ok(r.some((x) => x.key === 'unknown' && x.label === 'Unknown' && x.value === 2));
+});
+
+test('weekday buckets clamp at 0', () => {
+  const r = agg({ groupBy: 'weekday', period: 'all' }, { ...ctx, logs: [log('a', '2026-11-02', 4), log('a', '2026-11-03', -3)] });
+  assert.equal(r.find((x) => x.key === 'Tue').value, 0);
+});
+
+test('chartName uses an explicit today for custom defaults', () => {
+  const d = (n) => new Date(2026, 5, n).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  assert.equal(chartName({ ...BUILTIN_CHART, period: 'custom' }, '2026-06-10'), `Chapters by novel · ${d(4)} – ${d(10)}`);
+});

@@ -14,9 +14,12 @@ export const PERIODS = [
   ['30d', 'Last 30 days'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom'],
 ];
 
-export function hbars(entries, fmt) {
-  const max = Math.max(1, ...entries.map((e) => e[1]));
-  return `<div class="hbars">${entries.map(([name, v]) => `<div class="hbar"><span class="name">${esc(name)}</span><span class="val">${fmt(v)}</span><div class="track"><i style="width:${(v / max) * 100}%"></i></div></div>`).join('')}</div>`;
+export function hbars(entries, fmt, { mini = false } = {}) {
+  const shown = mini ? entries.slice(0, 5) : entries;
+  const max = Math.max(1, ...shown.map((e) => e[1]));
+  const track = (v) => `<div class="track"><i style="width:${(v / max) * 100}%"></i></div>`;
+  if (mini) return `<div class="hbars mini">${shown.map(([, v]) => `<div class="hbar">${track(v)}</div>`).join('')}</div>`;
+  return `<div class="hbars">${shown.map(([name, v]) => `<div class="hbar"><span class="name">${esc(name)}</span><span class="val">${fmt(v)}</span>${track(v)}</div>`).join('')}</div>`;
 }
 
 /* ---------------- streak ---------------- */
@@ -111,11 +114,11 @@ export function rangeFor(spec, today, firstDay) {
   }
 }
 
-export function chartName(spec) {
+export function chartName(spec, today = dayStr()) {
   const label = (list, k) => list.find(([id]) => id === k)?.[1] ?? k;
   let when = label(PERIODS, spec.period);
   if (spec.period === 'custom') {
-    const [from, to] = rangeFor(spec, dayStr(), null);
+    const [from, to] = rangeFor(spec, today, null);
     const f = (s) => parseDay(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
     when = `${f(from)} – ${f(to)}`;
   }
@@ -150,7 +153,7 @@ function groupsOf(spec, n, l, statusLabel) {
       const tags = (n.tags || []).filter((t) => !sel.length || sel.includes(t));
       return (tags.length ? tags : ['Untagged']).map((t) => ({ key: t, label: t }));
     }
-    case 'status': return [{ key: n.status, label: statusLabel?.[n.status] || n.status }];
+    case 'status': return [{ key: n.status || 'unknown', label: statusLabel?.[n.status] || n.status || 'Unknown' }];
     case 'author': { const a = n.author || 'Unknown'; return [{ key: a, label: a }]; }
     case 'rating': { const r = n.rating || 0; return [{ key: r, label: r ? '★'.repeat(r) : 'Unrated' }]; }
     case 'month': return [{ key: l.day.slice(0, 7) }];
@@ -210,9 +213,78 @@ export function aggregate(spec, ctx) {
   }
   if (spec.groupBy === 'weekday') {
     if (!groups.size) return [];
-    return WEEKDAYS.map((key) => ({ key, label: key, value: valueOf(key) }));
+    return WEEKDAYS.map((key) => ({ key, label: key, value: Math.max(0, valueOf(key)) }));
   }
   const list = [...groups].map(([key, g]) => ({ key, label: g.label, value: valueOf(key) })).filter((g) => g.value > 0)
     .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
   return fold(list, FOLD_AT[spec.type] ?? FOLD_AT.bar);
+}
+
+/* ---------------- Charts: drawing ---------------- */
+export function formatValue(m, v) {
+  if (m === 'words') return compact(v) + ' words';
+  if (m === 'time') return (v >= 10 ? Math.round(v) + 'h' : v.toFixed(1) + 'h');
+  if (m === 'novels') return num(v);
+  return num(v) + ' ch';
+}
+
+export const PIE_ORDER = ['blue', 'gold', 'green', 'violet', 'rose', 'teal', 'orange'];
+// accents = { key: [light, dark] }. Slice 1 is the accent, the rest follow PIE_ORDER.
+export function piePalette(accents, accentKey, isDark) {
+  const key = accents[accentKey] ? accentKey : 'orange';
+  return [key, ...PIE_ORDER.filter((k) => k !== key)].map((k) => accents[k][isDark ? 1 : 0]);
+}
+
+// groups = [{ key, label, value }]. fmt(v) formats a value for tooltips and the axis max.
+export function columnsSvg(groups, fmt, { mini = false, label = 'Chart' } = {}) {
+  const W = 600, H = mini ? 90 : 160, padB = mini ? 2 : 20, padT = mini ? 2 : 14;
+  const max = Math.max(1, ...groups.map((g) => g.value));
+  const bw = W / groups.length;
+  const every = Math.ceil(groups.length / 12);
+  const bars = groups.map((g, i) => {
+    const h = (g.value / max) * (H - padB - padT);
+    const x = i * bw + bw * 0.15;
+    return `<rect class="bar" x="${x.toFixed(1)}" y="${(H - padB - h).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${Math.max(g.value ? 2 : 0, h).toFixed(1)}" rx="2"><title>${esc(g.key)}: ${esc(fmt(g.value))}</title></rect>` +
+      (!mini && i % every === 0 ? `<text class="axis" x="${(i * bw + bw / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle">${esc(g.label)}</text>` : '');
+  }).join('');
+  return `<svg class="chart${mini ? ' mini' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">
+    <line class="grid" x1="0" x2="${W}" y1="${H - padB}" y2="${H - padB}"/>
+    ${mini ? '' : `<text class="axis" x="0" y="10">${esc(fmt(max))}</text>`}${bars}</svg>`;
+}
+
+const PIE_C = 80, PIE_R = 70, PIE_IN = 42;
+const polar = (r, deg) => { const a = (deg * Math.PI) / 180; return [(PIE_C + r * Math.cos(a)).toFixed(2), (PIE_C + r * Math.sin(a)).toFixed(2)]; };
+
+export function pieSvg(groups, colors, fmt, { mini = false, footnote = '' } = {}) {
+  const list = groups.filter((g) => g.value > 0);
+  const total = list.reduce((s, g) => s + g.value, 0);
+  if (!total) return '';
+  let ci = 0;
+  const fills = list.map((g) => (g.key === '__more' ? 'var(--muted)' : colors[ci++ % colors.length]));
+  let slices;
+  if (list.length === 1) {
+    slices = `<circle class="slice" cx="${PIE_C}" cy="${PIE_C}" r="${(PIE_R + PIE_IN) / 2}" fill="none" stroke="${fills[0]}" stroke-width="${PIE_R - PIE_IN}"><title>${esc(list[0].label)}: ${esc(fmt(list[0].value))} · 100%</title></circle>`;
+  } else {
+    let start = -90;
+    slices = list.map((g, i) => {
+      const sweep = (g.value / total) * 360, end = start + sweep, large = sweep > 180 ? 1 : 0;
+      const [x1, y1] = polar(PIE_R, start), [x2, y2] = polar(PIE_R, end), [x3, y3] = polar(PIE_IN, end), [x4, y4] = polar(PIE_IN, start);
+      const d = `M${x1} ${y1} A${PIE_R} ${PIE_R} 0 ${large} 1 ${x2} ${y2} L${x3} ${y3} A${PIE_IN} ${PIE_IN} 0 ${large} 0 ${x4} ${y4} Z`;
+      start = end;
+      return `<path class="slice" d="${d}" fill="${fills[i]}"><title>${esc(g.label)}: ${esc(fmt(g.value))} · ${Math.round((g.value / total) * 100)}%</title></path>`;
+    }).join('');
+  }
+  const svg = `<svg class="pie${mini ? ' mini' : ''}" viewBox="0 0 160 160" role="img" aria-label="Pie chart">${slices}</svg>`;
+  if (mini) return svg;
+  const legend = list.map((g, i) => `<li><i style="background:${fills[i]}"></i><span class="name">${esc(g.label)}</span><span class="val">${esc(fmt(g.value))} · ${Math.round((g.value / total) * 100)}%</span></li>`).join('');
+  return `${svg}<ul class="pie-legend">${legend}</ul>${footnote ? `<p class="hint">${esc(footnote)}</p>` : ''}`;
+}
+
+const TAG_FOOTNOTE = 'Novels with several tags count once per tag.';
+export function chartHtml(spec, groups, colors, { mini = false } = {}) {
+  if (!groups.length) return mini ? '<div class="muted chart-empty">No data</div>' : '<div class="empty chart-empty">Nothing logged for this chart yet</div>';
+  const fmt = (v) => formatValue(spec.measure, v);
+  if (spec.type === 'pie') return pieSvg(groups, colors, fmt, { mini, footnote: spec.groupBy === 'tag' ? TAG_FOOTNOTE : '' });
+  if (spec.groupBy === 'month' || spec.groupBy === 'weekday') return columnsSvg(groups, fmt, { mini });
+  return hbars(groups.map((g) => [g.label, g.value]), fmt, { mini });
 }
