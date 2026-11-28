@@ -225,6 +225,7 @@
       <label class="field">Tags <span class="muted">(comma separated)</span> <input name="tags" autocomplete="off" placeholder="cultivation, system, romance"></label>
       <label class="field">Notes <textarea name="notes" rows="3"></textarea></label>
       <p class="hint" id="backfillHint"></p>
+      <p class="hint hidden" id="shareKeysRow"><span id="shareKeysText"></span> <button type="button" id="forgetShareKeys" class="ghost small">Forget</button></p>
       <div class="sheet-actions">
         <button type="button" id="deleteNovel" class="danger ghost hidden">Delete</button>
         <span class="spacer"></span>
@@ -354,6 +355,21 @@
         <span class="spacer"></span>
         <button type="button" class="ghost" id="ccUpdate" hidden>Update</button>
         <button type="button" class="primary" id="ccSaveNew">Save as new</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Which novel is this? (share picker) -->
+  <dialog id="pickNovelDialog" class="sheet" aria-label="Which novel is this?">
+    <div class="pick-body">
+      <div class="sheet-head">
+        <h2>Which novel is this?</h2>
+        <button type="button" class="ghost small" data-close>Close</button>
+      </div>
+      <div id="pickNovelList" class="pick-list"></div>
+      <div class="pick-actions">
+        <button type="button" id="pickAddNew" class="primary">Add as new novel</button>
+        <button type="button" id="pickEssay" class="ghost">Save as essay instead</button>
       </div>
     </div>
   </dialog>

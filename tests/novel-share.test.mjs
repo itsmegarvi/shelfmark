@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chapterFromShare, matchNovel, novelSite, shareKeyFor, planNovelShare, detectSource, SOURCE_HINTS } from '../essays.js';
+import { chapterFromShare, matchNovel, novelSite, shareKeyFor, planNovelShare, planForNovel, detectSource, SOURCE_HINTS } from '../essays.js';
 
 const A = { id: 'a', title: 'The Ninth Archive', url: 'https://www.royalroad.com/fiction/123/the-ninth', source: 'Royal Road', status: 'reading', chaptersRead: 10, totalChapters: 300, lastReadAt: 5 };
 const B = { id: 'b', title: 'Other', url: 'https://www.royalroad.com/fiction/12/other', source: 'Royal Road', status: 'onhold', chaptersRead: 3, lastReadAt: 9 };
@@ -66,3 +66,10 @@ test('plan: text share from novel', () => assert.deepEqual(planNovelShare(share(
 test('chapter: slug guard, "Much 12 things" is not a chapter', () => assert.equal(chapterFromShare({ title: 'Much 12 things' }), null));
 test('chapter: slug guard, "much-12" is not a chapter', () => assert.equal(chapterFromShare({ url: 'https://x.com/read/much-12' }), null));
 test('chapter: long id is not a chapter number', () => assert.equal(chapterFromShare({ url: 'https://x.com/s/chapter-123456-x' }), null));
+
+test('forNovel: log', () => assert.deepEqual(planForNovel(share('https://x.com/s/1/chapter/12/', 'Chapter 12'), A), { action: 'log', novelId: 'a', n: 12 }));
+test('forNovel: ahead', () => assert.deepEqual(planForNovel(share('https://x.com/s/1/chapter/8/', 'Chapter 8'), A), { action: 'ahead', novelId: 'a', n: 8 }));
+test('forNovel: big jump confirms', () => assert.deepEqual(planForNovel(share('https://x.com/s/1', 'Chapter 70'), A), { action: 'confirm', novelId: 'a', n: 70 }));
+test('forNovel: unsure confirms', () => assert.deepEqual(planForNovel(share('https://x.com/s/1/chapter/15'), A), { action: 'confirm', novelId: 'a', n: 15 }));
+test('forNovel: no chapter confirms', () => assert.deepEqual(planForNovel(share('https://x.com/s/1/reviews', 'Reviews'), A), { action: 'confirm', novelId: 'a', n: null }));
+test('forNovel: novel page itself is landing', () => assert.deepEqual(planForNovel(share(A.url, 'x'), A), { action: 'landing', novelId: 'a' }));

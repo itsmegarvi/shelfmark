@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { SOURCE_HINTS, planNovelShare, detectSource, essayFilterOptions, earliestReadYm, showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
+import { SOURCE_HINTS, planNovelShare, planForNovel, chapterFromShare, shareKeyFor, detectSource, essayFilterOptions, earliestReadYm, showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -650,6 +650,7 @@ function openNovel(id) {
   showCover();
   updateFetchBtn();
   updateNovelHints();
+  updateShareKeysRow();
   nd.showModal();
   if (!n) nf_.url.focus();
 }
@@ -1091,13 +1092,17 @@ async function runShare(q) {
   const plan = share.url
     ? planNovelShare(share, { novels: Object.values(state.novels || {}).filter((n) => !n.deleted), sources: state.settings.sources })
     : { action: 'essay' };
+  handleNovelPlan(share, plan);
+}
+// Executes a share plan; the picker re-enters here with a plan for the chosen novel.
+function handleNovelPlan(share, plan) {
   const novel = plan.novelId ? state.novels[plan.novelId] : null;
   if (plan.action === 'log' && novel) {
     setLibSide('novels', { stamp: false });
     const res = logChapters(novel.id, plan.n - (novel.chaptersRead || 0));
     toast(`Now on chapter ${plan.n} · ${novel.title}`, [
       { label: 'Undo', fn: () => undoLog(res) },
-      { label: 'Save as essay instead', fn: () => { undoLog(res); saveShareAsEssay(share); } },
+      { label: 'Save as essay instead', fn: () => { undoLog(res); saveShareAsEssaySafe(share); } },
     ]);
   } else if (plan.action === 'ahead' && novel) {
     setLibSide('novels', { stamp: false });
@@ -1112,8 +1117,13 @@ async function runShare(q) {
     setLibSide('novels', { stamp: false });
     toast(`${novel.title} is already in your library`, { label: 'Log reading', fn: () => openLog(novel.id) });
   } else {
-    saveShareAsEssay(share); // essay, or 'pick' until the novel picker lands (Task 4)
+    if (plan.action === 'pick') openNovelPicker(share, plan);
+    else saveShareAsEssay(share);
   }
+}
+// For buttons: a throw must toast, not vanish into an unhandled rejection.
+function saveShareAsEssaySafe(share) {
+  try { saveShareAsEssay(share); } catch (err) { console.error('share failed', err); toast("Couldn't save the shared item"); }
 }
 function saveShareAsEssay(share) {
   // No settings stamp: this runs at boot, before the first sync. A saved essay already hides the intro card.
@@ -1789,4 +1799,62 @@ handleShare();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+/* ---------------- Which novel is this? ---------------- */
+const pd = $('#pickNovelDialog');
+let pickShare = null, pickPlan = null, pickChose = false;
+function openNovelPicker(share, plan) {
+  pickShare = share; pickPlan = plan; pickChose = false;
+  const rows = plan.candidates.map((id) => state.novels[id]).filter((n) => n && !n.deleted);
+  $('#pickNovelList').innerHTML = rows.map((n) =>
+    `<button type="button" data-novel="${esc(n.id)}"><span class="pick-title">${esc(n.title)}</span><span class="pick-meta">${esc(n.source || '')} · Ch ${esc(n.chaptersRead || 0)}</span></button>`).join('');
+  setLibSide('novels', { stamp: false });
+  pd.showModal();
+}
+function pickDone() { pickChose = true; pd.close(); }
+$('#pickNovelList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-novel]');
+  const novel = b && state.novels[b.dataset.novel];
+  if (!novel) return;
+  const share = pickShare;
+  // Remember only real chapter links: a non-chapter URL's key can be too broad (site.com/novel).
+  const k = chapterFromShare(share) ? shareKeyFor(share.url) : null;
+  const chosen = k ? { ...novel, shareKeys: [...(novel.shareKeys || []).filter((x) => x !== k), k].slice(-5) } : novel;
+  if (k) put('novels', chosen);
+  pickDone();
+  handleNovelPlan(share, planForNovel(share, chosen));
+});
+$('#pickAddNew').addEventListener('click', () => {
+  const share = pickShare;
+  pickDone();
+  openNovel(null);
+  nf_.url.value = share.url || '';
+  nf_.url.dispatchEvent(new Event('input', { bubbles: true }));
+  nf_.title.value = share.title || '';
+});
+$('#pickEssay').addEventListener('click', () => { const share = pickShare; pickDone(); saveShareAsEssaySafe(share); });
+pd.addEventListener('close', () => {
+  if (pickChose || !pickShare) return;
+  const share = pickShare;
+  toast('Share discarded', { label: 'Save as essay', fn: () => saveShareAsEssaySafe(share) });
+});
+
+// Novel sheet: remembered share links
+$('#forgetShareKeys').addEventListener('click', () => {
+  const n = state.novels[nf_.id.value];
+  if (!n || !(n.shareKeys || []).length) return;
+  const prev = n.shareKeys;
+  put('novels', { ...n, shareKeys: [] });
+  updateShareKeysRow();
+  toast('Forgot share links', { label: 'Undo', fn: () => {
+    const cur = state.novels[n.id];
+    if (cur) put('novels', { ...cur, shareKeys: prev });
+    if (nf_.id.value === n.id && nd.open) updateShareKeysRow();
+  } });
+});
+function updateShareKeysRow() {
+  const keys = state.novels[nf_.id.value]?.shareKeys || [];
+  $('#shareKeysRow').classList.toggle('hidden', !keys.length);
+  $('#shareKeysText').textContent = `Remembered share links: ${keys.length} ·`;
 }

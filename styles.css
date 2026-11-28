@@ -241,6 +241,12 @@ dialog form { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
 .sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .sheet-head h2 { margin: 0; font-family: var(--serif); font-size: 20px; overflow-wrap: anywhere; }
 .sheet-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.pick-body { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+.pick-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.pick-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: var(--surface-2); border-radius: 12px; padding: 10px 12px; }
+.pick-list .pick-title { font-weight: 600; overflow-wrap: anywhere; }
+.pick-list .pick-meta { font-size: 13px; color: var(--muted, inherit); opacity: .75; }
+.pick-actions { display: flex; flex-direction: column; gap: 8px; }
 .stepper { display: grid; grid-template-columns: 56px 1fr 56px; gap: 8px; margin-bottom: 10px; }
 .stepper button { background: var(--surface-2); border-radius: 12px; font-size: 26px; font-weight: 600; }
 .stepper input { text-align: center; font-size: 28px; font-weight: 700; padding: 8px; font-variant-numeric: tabular-nums; }

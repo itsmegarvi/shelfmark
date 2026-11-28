@@ -239,21 +239,24 @@ const STATUS_ORDER = ['reading', 'planned', 'onhold', 'completed', 'dropped'];
 const statusRank = (n) => { const i = STATUS_ORDER.indexOf(n.status); return i < 0 ? STATUS_ORDER.length : i; };
 const byRecent = (a, b) => statusRank(a) - statusRank(b) || (b.lastReadAt || 0) - (a.lastReadAt || 0);
 
+// What a share means for one specific novel: log | ahead | confirm | landing. Thresholds live here only.
+export const planForNovel = (share, novel) => {
+  const ch = chapterFromShare(share);
+  const read = novel.chaptersRead || 0;
+  if (!ch) return normUrl(share.url) === normUrl(novel.url)
+    ? { action: 'landing', novelId: novel.id }
+    : { action: 'confirm', novelId: novel.id, n: null };
+  const within = ch.n <= read + 50 && (!novel.totalChapters || ch.n <= novel.totalChapters);
+  if (ch.sure && ch.n <= read) return { action: 'ahead', novelId: novel.id, n: ch.n };
+  if (ch.sure && within) return { action: 'log', novelId: novel.id, n: ch.n };
+  return { action: 'confirm', novelId: novel.id, n: ch.n };
+};
+
 // What a share means for the library: a pure decision; the DOM flow just executes it.
 // log | ahead | confirm | landing | pick | essay
 export const planNovelShare = (share, { novels = [], sources = [], hints = SOURCE_HINTS } = {}) => {
   const novel = matchNovel(share.url, novels);
-  if (novel) {
-    const ch = chapterFromShare(share);
-    const read = novel.chaptersRead || 0;
-    if (!ch) return normUrl(share.url) === normUrl(novel.url)
-      ? { action: 'landing', novelId: novel.id }
-      : { action: 'confirm', novelId: novel.id, n: null };
-    const within = ch.n <= read + 50 && (!novel.totalChapters || ch.n <= novel.totalChapters);
-    if (ch.sure && ch.n <= read) return { action: 'ahead', novelId: novel.id, n: ch.n };
-    if (ch.sure && within) return { action: 'log', novelId: novel.id, n: ch.n };
-    return { action: 'confirm', novelId: novel.id, n: ch.n };
-  }
+  if (novel) return planForNovel(share, novel);
   if (!novelSite(share.url, { novels, sources, hints })) return { action: 'essay' };
   const source = detectSource(share.url, hints);
   const liveNovels = novels.filter(live);
