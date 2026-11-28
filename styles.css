@@ -204,8 +204,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .hl-row-actions { display: flex; gap: 6px; margin-top: 6px; }
 .hl-row-actions button { font-size: 12px; padding: 4px 10px; border-radius: 8px; background: var(--surface); color: var(--text); font-weight: 600; }
 .hl-row-actions .danger { color: var(--danger); }
-.hl-list .hl-undo { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: 13px; }
-.hl-list .hl-undo button { color: var(--accent); font-weight: 700; }
 
 /* FAB + tabbar */
 .fab {
@@ -293,7 +291,9 @@ dialog form { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
 .toast {
   position: fixed; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%) translateY(20px);
   background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-size: 14px;
-  opacity: 0; pointer-events: none; transition: .2s; z-index: 50; display: flex; gap: 12px; align-items: center; max-width: calc(100% - 32px);
+  opacity: 0; pointer-events: none; transition: .2s; z-index: 50; display: flex;
+  /* reset the popover UA box (inset/margin/border/overflow) so it sits where the fixed toast always did */
+  top: auto; right: auto; margin: 0; border: 0; overflow: visible; width: max-content; gap: 12px; align-items: center; max-width: calc(100% - 32px);
 }
 .toast.show { opacity: 1; transform: translateX(-50%); pointer-events: auto; }
 .toast button { color: var(--accent); font-weight: 700; }

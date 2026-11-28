@@ -187,12 +187,24 @@ function toast(msg, action) {
   if (action) {
     const b = document.createElement('button');
     b.textContent = action.label;
-    b.onclick = () => { action.fn(); t.classList.remove('show'); };
+    b.onclick = () => { action.fn(); t.classList.remove('show'); hideToastLayer(t); };
     t.appendChild(b);
   }
   t.classList.add('show');
+  // A manual popover lives in the top layer, so the toast shows above an open modal sheet. A modal dialog
+  // makes everything outside it inert, so the toast is moved inside the open dialog to keep Undo clickable.
+  // Re-showing it re-raises it above a dialog opened after it. Falls back to the plain fixed toast.
+  try {
+    if (t.matches(':popover-open')) t.hidePopover();
+    const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+    if (t.parentElement !== host) host.appendChild(t);
+    t.showPopover();
+  } catch { /* no popover support */ }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove('show'), action ? 5000 : 2600);
+  toastTimer = setTimeout(() => { t.classList.remove('show'); hideToastLayer(t); }, action ? 5000 : 2600);
+}
+function hideToastLayer(t) {
+  try { if (t.matches(':popover-open')) t.hidePopover(); } catch { /* no popover support */ }
 }
 
 /* ---------------- Library ---------------- */
@@ -932,7 +944,6 @@ function openEssay(id) {
   $('#essayFetchStatus').textContent = '';
   updateEssayReadRow();
   updateEssayLinks();
-  hlUndoId = null;
   renderEssayHighlights();
   if (!ed.open) ed.showModal();
   if (!e) ef.url.focus();
@@ -1006,7 +1017,6 @@ $('#deleteEssay').addEventListener('click', () => {
 /* ---- Highlights: sheet, in-essay section, menu ---- */
 const hd = $('#highlightDialog');
 const hf = $('#highlightForm');
-let hlUndoId = null; // a highlight just deleted from inside the essay sheet, offered back inline (the toast sits under the dialog backdrop)
 function openHighlight(id, { essayId = null, text = '' } = {}) {
   const h = id ? state.highlights[id] : null;
   const linked = h ? essayOf(h) : (essayId && state.essays[essayId] && !state.essays[essayId].deleted ? state.essays[essayId] : null);
@@ -1045,14 +1055,14 @@ $('#deleteHighlight').addEventListener('click', () => {
   const id = hf.id.value;
   if (!id) return;
   hd.close();
-  deleteHighlight(id, { inSheet: ed.open });
+  deleteHighlight(id);
 });
-// Soft delete with undo. Inside the essay sheet the undo is an inline row instead of a toast.
-function deleteHighlight(id, { inSheet = false } = {}) {
+// Soft delete with undo (the toast shows above the essay sheet too).
+function deleteHighlight(id) {
   const h = state.highlights[id];
   if (!h || h.deleted) return;
   put('highlights', { ...h, deleted: true });
-  if (inSheet) { hlUndoId = id; renderEssayHighlights(); return; }
+  renderEssayHighlights();
   toast('Highlight deleted', { label: 'Undo', fn: () => undeleteHighlight(id) });
 }
 function undeleteHighlight(id) {
@@ -1060,7 +1070,6 @@ function undeleteHighlight(id) {
   if (!h) return;
   const { deleted, ...rest } = h;
   put('highlights', rest);
-  if (hlUndoId === id) hlUndoId = null;
   renderEssayHighlights();
 }
 async function copyHighlight(id) {
@@ -1074,8 +1083,7 @@ function renderEssayHighlights() {
   $('#essayHighlights').hidden = !id;
   if (!id) return;
   const list = sortHighlights(liveHighlights().filter((h) => h.essayId === id));
-  const undo = hlUndoId && state.highlights[hlUndoId]?.deleted ? `<li class="hl-undo"><span>Highlight deleted</span><button type="button" data-hundo="${hlUndoId}">Undo</button></li>` : '';
-  $('#essayHlList').innerHTML = undo + list.map((h) => `<li>
+  $('#essayHlList').innerHTML = list.map((h) => `<li>
     <div class="hl-main" data-hedit="${h.id}">
       <blockquote class="hl-quote">${esc(h.text)}</blockquote>
       ${h.note ? `<div class="hl-note">${esc(h.note)}</div>` : ''}
@@ -1086,8 +1094,7 @@ function renderEssayHighlights() {
 $('#essayHlList').addEventListener('click', (e) => {
   const t = (a) => e.target.closest(`[${a}]`)?.getAttribute(a);
   if (t('data-hcopy')) return copyHighlight(t('data-hcopy'));
-  if (t('data-hdel')) return deleteHighlight(t('data-hdel'), { inSheet: true });
-  if (t('data-hundo')) return undeleteHighlight(t('data-hundo'));
+  if (t('data-hdel')) return deleteHighlight(t('data-hdel'));
   if (t('data-hedit')) openHighlight(t('data-hedit'));
 });
 $('#addEssayHl').addEventListener('click', () => { if (ef.id.value) openHighlight(null, { essayId: ef.id.value }); });
