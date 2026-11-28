@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
+import { showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -29,7 +29,7 @@ function loadConfig() {
 }
 const firebaseConfig = loadConfig();
 
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const LS_KEY = 'shelfmark:v1';
 const FIREBASE_V = '10.12.2';
 const DEFAULT_SOURCES = ['AsuraNovels', 'WebNovel', 'LightWebNovelReads', 'NovelCodex', 'WuxiaWorld', 'AO3', 'Royal Road', 'ScribbleHub', 'Other'];
@@ -223,6 +223,12 @@ function addForSide() {
   if (libSide === 'essays') { if (essayChip === 'highlights') openHighlight(null); else openEssay(null); }
   else openNovel();
 }
+$('#essaysIntro').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-intro]');
+  if (!b) return;
+  if (b.dataset.intro === 'try') setLibSide('essays'); // stamps essaysIntroSeen
+  else putSettings({ essaysIntroSeen: true });
+});
 $('#libSwitch').addEventListener('click', (e) => { const b = e.target.closest('[data-side]'); if (b) setLibSide(b.dataset.side); });
 $('#search').addEventListener('input', (e) => { lib.q = e.target.value.trim().toLowerCase(); renderLibrary(); });
 $('#sort').addEventListener('change', (e) => { lib.sort = e.target.value; renderLibrary(); });
@@ -280,6 +286,7 @@ function renderLibrary() {
   $('#novelsPane').hidden = ess;
   $('#essaysPane').hidden = !ess;
   $('#streakCard').hidden = ess;
+  $('#essaysIntro').classList.toggle('hidden', ess || !showEssaysIntro(state.settings, liveEssays().length));
   $('#sort').hidden = ess;
   $('#search').placeholder = ess ? 'Search title, author, site, tag, highlight…' : 'Search title, author, tag…';
   $('#fab').setAttribute('aria-label', ess ? 'Add essay' : 'Add novel');

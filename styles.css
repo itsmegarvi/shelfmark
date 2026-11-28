@@ -110,6 +110,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .streak-card { display: block; width: 100%; text-align: left; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; box-shadow: var(--shadow); cursor: pointer; }
 .streak-card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .streak-card.hidden { display: none; }
+.essays-intro { background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; box-shadow: var(--shadow); color: var(--text); }
+.essays-intro p { margin: 4px 0 10px; font-size: 14px; color: var(--muted); }
+.essays-intro .actions { display: flex; gap: 8px; }
 .streak-row { display: flex; width: 100%; justify-content: space-between; align-items: baseline; }
 .streak-big { font-family: var(--serif); font-size: 22px; font-weight: 700; }
 .streak-meta { color: var(--muted); font-size: 12px; }

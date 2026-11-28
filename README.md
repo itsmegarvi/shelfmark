@@ -19,13 +19,16 @@ Both use the same steps for Firebase and Cloudflare. The only differences are wh
 
 **Setting it up with an AI assistant?** Point it at [`AGENTS.md`](AGENTS.md). That file has step-by-step instructions it can follow, and lists the steps you have to do yourself, such as signing in.
 
-## What it does (v1.6.0)
+## What it does (v1.7.0)
 - **Library:** novels with a cover, source, status, rating, tags and notes. Search, sort, and filter by status or source.
 - **Logging:** tap **+1** after a chapter. Tap **▾** next to it to log 2, 3, 5, 10, 15, 20, 25 or 50 at once, or **Custom / up to chapter… / other date** for anything else. Every log can be undone from the toast.
 - **Word estimates:** chapters × average words per chapter. AO3 uses the exact total word count.
 - **Recap:** chapters, words, reading days, streaks, top novels and sources for any period (week, month, year, all time, or custom).
 - **Streak:** a card on Library shows this week and a nudge if you haven't read today. Tap it for a month calendar with your best streak.
 - **Charts:** a new tab with a ★ default chart and saved charts. **Customize** with count, split, period, filters, and bar or pie. Synced and included in backups.
+- **Essays:** a **Novels | Essays** switch on Library. Save articles and blogs by link or from Chrome's share menu, with To read, Read and ★ Favourites.
+- **Highlights:** keep favourite passages from an essay, on their own **Highlights** list.
+- **Shared stats:** Recap and Charts have a **Novels · Essays · All** switch, and essays count toward your reading streak.
 - **Auto-fetch (optional):** paste a novel link and tap **⤓ Fetch info** to fill in the cover, title, author, genres, chapter count and a word average.
 - **Any site:** AsuraNovels, WebNovel, LightWebNovelReads, NovelCodex, WuxiaWorld, AO3, Royal Road and ScribbleHub are built in. Paste a link from any other site and its domain is added to your sources. You can also edit the list in **Settings → Defaults → Sources**.
 - **Look:** dark and light follow your phone. Status chips are coloured (Reading blue, Plan purple, Completed green, On hold yellow, Dropped red). Pick an accent in **Settings → Theme colour**.
@@ -35,6 +38,15 @@ Both use the same steps for Firebase and Cloudflare. The only differences are wh
 # Setup (phone-only, Android)
 
 You need Chrome on Android and a Google account. You also need a free Cloudflare account for Auto-fetch, and a GitHub account if you're forking. You don't need a laptop. In Chrome, turn on **⋮ → Desktop site** for the GitHub, Firebase and Cloudflare consoles.
+
+## Essays, blogs & highlights
+Shelfmark isn't only for novels. The **Novels | Essays** switch at the top of Library flips between them.
+- **Save by link:** on the Essays side tap **+** and paste the link. If Auto-fetch is set up, tap **Fetch info** to fill in the title, author and length.
+- **Save from Chrome's share menu:** in Chrome on Android, tap **Share → Shelfmark** on any page to save it. Install Shelfmark to your home screen first. If Shelfmark isn't in the share menu yet, reinstall it, or wait up to a day for Chrome to refresh the app.
+- **Highlights:** select text on a page and share it to Shelfmark to keep the passage. You can also add highlights inside an essay. They're all on the **Highlights** list.
+- **Favourites:** tap **★** on an essay to find it again under **★ Favourites**.
+- **Recap and Charts:** the **Novels · Essays · All** switch shows novels, essays, or both together.
+- **Streak:** reading an essay counts toward your reading streak, the same as a chapter.
 
 ## 1. Get the app
 
@@ -127,6 +139,7 @@ Every device then goes straight to **Sign in with Google**. Don't do this on the
   3. Commit any small change, such as editing `.nojekyll`, to trigger a fresh deploy.
 
 ## Changelog
+- **1.7.0:** an **Essays** side in Library with highlights and favourites, saving from Chrome's share menu, a **Novels · Essays · All** switch on Recap and Charts, and essays count toward your streak.
 - **1.6.0:** a reading streak card with a month calendar on Library, and a **Charts** tab with saved, customizable charts.
 - **1.5.1:** the setup link also carries the Worker URL (`&fetcher=`). Added the hosted-vs-fork guide and `AGENTS.md`.
 - **1.5.0:** a **▾** next to **+1** logs several chapters at once.
