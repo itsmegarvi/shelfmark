@@ -19,15 +19,40 @@ const wordCount = (s) => (String(s).match(/[\p{L}\p{N}]+/gu) || []).length;
 // Android share-target payload -> what to create.
 export const parseShare = ({ title, text, url } = {}) => {
   const t = String(title || '').trim();
-  let body = String(text || '');
-  const found = body.match(/https?:\/\/\S+/);
-  const u = String(url || '').trim() || (found ? found[0] : '');
-  if (found) body = body.replace(found[0], ' ');
-  if (t) body = body.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ');
-  const rest = body.trim();
-  if (wordCount(rest) >= 3) return { kind: 'highlight', url: u || null, text: rest, title: t };
+  const found = String(text || '').match(/https?:\/\/\S+/);
+  const foundUrl = found ? found[0].replace(/[)\].,;!?'"]+$/, '') : '';
+  const u = String(url || '').trim() || foundUrl;
+  // Only the URL comes out of the text; the title is stripped just to classify the share.
+  const body = (found ? String(text).replace(foundUrl, ' ') : String(text || '')).replace(/\s+/g, ' ').trim();
+  const rest = t ? body.replace(new RegExp(t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ') : body;
+  if (wordCount(rest) >= 3) return { kind: 'highlight', url: u || null, text: body, title: t };
   if (u) return { kind: 'essay', url: u, text: '', title: t };
   return { kind: 'none', url: null, text: '', title: t };
 };
+
+const live = (o) => !o.deleted;
+
+// One entry per live essay that has been read: feeds the shared stats.
+export const essayReads = (essays) => essays
+  .filter((e) => live(e) && e.status === 'read' && e.readDay)
+  .map((e) => ({ essayId: e.id, day: e.readDay, words: e.words || 0 }));
+
+// Deleting an essay unlinks (never deletes) its live highlights. New objects; the input is untouched.
+export const unlinkHighlights = (highlights, essayId) => highlights
+  .filter((h) => live(h) && h.essayId === essayId)
+  .map((h) => ({ ...h, essayId: null }));
+
+// Undo of the above: point the given highlights back at the essay.
+export const relinkHighlights = (highlights, ids, essayId) => highlights
+  .filter((h) => ids.includes(h.id))
+  .map((h) => ({ ...h, essayId }));
+
+export const newEssay = ({ url, title, author, site, words } = {}, now = Date.now()) => ({
+  url: url || '', title: title || '', author: author || '',
+  site: site || (() => { try { return new URL(url).host.toLowerCase().replace(/^www\./, ''); } catch { return ''; } })(),
+  words: words ?? null, tags: [], notes: '',
+  status: 'toread', readDay: null, fav: false, favAt: null,
+  addedAt: now, createdAt: now, updatedAt: now,
+});
 
 export const showEssaysIntro = (settings, essaysCount) => !(settings && settings.essaysIntroSeen) && essaysCount === 0;

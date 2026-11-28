@@ -62,7 +62,7 @@ function applyAccent() {
   root.setProperty('--bar', isDark ? dark : light);
 }
 darkMQ.addEventListener?.('change', () => { applyAccent(); render(); });
-const KINDS = ['novels', 'logs', 'charts'];
+const KINDS = ['novels', 'logs', 'charts', 'essays', 'highlights'];
 
 /* ---------------- utils ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -81,10 +81,12 @@ function load() {
       s.settings = { defaultWpc: 2000, sources: DEFAULT_SOURCES, updatedAt: 0, fetcherUrl: '', sampleSize: 20, ...(s.settings || {}) };
       for (const src of ['NovelCodex', 'WuxiaWorld']) if (!s.settings.sources.includes(src)) s.settings.sources = [...s.settings.sources.filter((x) => x !== 'Other'), src, 'Other'];
       s.charts ||= {};
+      s.essays ||= {};
+      s.highlights ||= {};
       return s;
     }
   } catch {}
-  return { novels: {}, logs: {}, charts: {}, settings: { defaultWpc: 2000, sources: DEFAULT_SOURCES, updatedAt: 0 } };
+  return { novels: {}, logs: {}, charts: {}, essays: {}, highlights: {}, settings: { defaultWpc: 2000, sources: DEFAULT_SOURCES, updatedAt: 0 } };
 }
 function persist() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(state)); }
@@ -1018,7 +1020,7 @@ $('#testFetcher').addEventListener('click', async () => {
   catch (e) { toast('Could not reach Worker: ' + e.message); }
 });
 $('#exportBtn').addEventListener('click', () => {
-  const data = { app: 'shelfmark', version: VERSION, exportedAt: new Date().toISOString(), settings: state.settings, novels: Object.values(state.novels), logs: Object.values(state.logs), charts: Object.values(state.charts) };
+  const data = { app: 'shelfmark', version: VERSION, exportedAt: new Date().toISOString(), settings: state.settings, novels: Object.values(state.novels), logs: Object.values(state.logs), charts: Object.values(state.charts), essays: Object.values(state.essays), highlights: Object.values(state.highlights) };
   download(`shelfmark-${dayStr()}.json`, JSON.stringify(data, null, 2), 'application/json');
 });
 $('#exportCsvBtn').addEventListener('click', () => {

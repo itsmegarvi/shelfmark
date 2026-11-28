@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normUrl, parseShare, showEssaysIntro } from '../essays.js';
+import { normUrl, parseShare, showEssaysIntro, essayReads, unlinkHighlights, relinkHighlights, newEssay } from '../essays.js';
 
 test('normUrl strips noise', () => {
   assert.equal(normUrl('https://www.Example.com/post/?utm_source=x&id=3#:~:text=hi'), 'example.com/post?id=3');
@@ -49,4 +49,43 @@ test('intro rule', () => {
   assert.equal(showEssaysIntro({}, 0), true);
   assert.equal(showEssaysIntro({ essaysIntroSeen: true }, 0), false);
   assert.equal(showEssaysIntro({}, 2), false);
+});
+test('share: title kept in highlight text, only used to classify', () => {
+  const r = parseShare({ title: 'Attention', text: 'Attention is the rarest form of generosity. https://e.com/a' });
+  assert.equal(r.kind, 'highlight');
+  assert.equal(r.text, 'Attention is the rarest form of generosity.');
+});
+test('share: trailing punctuation trimmed from url', () => {
+  assert.equal(parseShare({ text: 'A long enough passage right here (https://e.com/a).' }).url, 'https://e.com/a');
+});
+test('share: whitespace collapsed where url removed', () => {
+  assert.equal(parseShare({ text: 'one two https://e.com/a three four' }).text, 'one two three four');
+});
+test('essayReads', () => {
+  const essays = [
+    { id: 'e1', status: 'read', readDay: '2026-11-05', words: 5000 },
+    { id: 'e2', status: 'read', readDay: '2026-11-27', words: null },
+    { id: 'e3', status: 'toread', readDay: null },
+    { id: 'e4', status: 'read', readDay: '2026-11-01', words: 9, deleted: true },
+  ];
+  assert.deepEqual(essayReads(essays), [{ essayId: 'e1', day: '2026-11-05', words: 5000 }, { essayId: 'e2', day: '2026-11-27', words: 0 }]);
+});
+test('unlinkHighlights', () => {
+  const hs = [{ id: 'h1', essayId: 'e1' }, { id: 'h2', essayId: 'e2' }, { id: 'h3', essayId: 'e1', deleted: true }];
+  assert.deepEqual(unlinkHighlights(hs, 'e1'), [{ id: 'h1', essayId: null }]);
+  assert.equal(hs[0].essayId, 'e1');
+});
+test('relinkHighlights', () => {
+  const hs = [{ id: 'h1', essayId: null }, { id: 'h2', essayId: null }];
+  const out = relinkHighlights(hs, ['h1'], 'e1');
+  assert.equal(out.find((h) => h.id === 'h1').essayId, 'e1');
+  assert.equal(hs[0].essayId, null);
+});
+test('newEssay', () => {
+  const e = newEssay({ url: 'https://www.blog.example/x' }, 5);
+  assert.equal(e.site, 'blog.example');
+  assert.equal(e.status, 'toread');
+  assert.equal(e.addedAt, 5);
+  assert.equal(e.fav, false);
+  assert.equal(e.favAt, null);
 });

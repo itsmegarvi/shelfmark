@@ -1,5 +1,6 @@
 /* Demo data for manual checks. Paste into the page console (or run via a browser tool).
    Set window.SEED_TODAY = 'none' first to skip today's logs (default 'read' adds them).
+   Set window.SEED_ESSAYS = false first to seed no essays or highlights.
    Replaces localStorage['shelfmark:v1'] and reloads. Test origins only. */
 (() => {
   const pad = (n) => String(n).padStart(2, '0');
@@ -31,9 +32,26 @@
   L('n3', ago(90), 40, true);              // backfill log
   if (mode !== 'none') { L('n1', ago(0), 3); L('n4', ago(0), 2); }
   for (const l of logs) novels.find((n) => n.id === l.novelId).chaptersRead += l.chapters;
+  const essays = {}, highlights = {};
+  if (window.SEED_ESSAYS !== false) {
+    const E = (id, o) => { essays[id] = { id, url: `https://${o.site}/${id}`, title: id, author: '', words: null, tags: [], notes: '', status: 'toread', readDay: null, fav: false, favAt: null, addedAt: 1, createdAt: 1, updatedAt: 1, ...o }; };
+    E('e1', { title: 'Notes on Attention', author: 'Ada Writer', site: 'blog.example', words: 4200, tags: ['Fantasy', 'Romance'], status: 'read', readDay: mode !== 'none' ? ago(0) : ago(2), fav: true, favAt: 2 });
+    E('e2', { title: 'Why Slow Stories Last', author: 'Ben Essayist', site: 'longreads.test', words: null, tags: ['Cultivation'], status: 'read', readDay: ago(3) });
+    E('e3', { title: 'The Case for Boring Fiction', author: 'Cy Critic', site: 'mag.example', words: 6100, tags: ['LitRPG'], status: 'read', readDay: ago(9), fav: true, favAt: 3 });
+    E('e4', { title: 'Worldbuilding Without Maps', author: 'Dee Author', site: 'notes.test', words: 2800, tags: ['Fantasy'] });
+    E('e5', { title: 'A Short Defence of Cliffhangers', author: '', site: 'substack.example', words: 1500, tags: ['Romance', 'LitRPG'] });
+    const H = (id, essayId, text, o = {}) => { highlights[id] = { id, essayId, text, note: '', url: null, createdAt: 1, updatedAt: 1, ...o }; };
+    H('h1', 'e1', 'Attention is the rarest and purest form of generosity.', { note: 'for the quote wall' });
+    H('h2', 'e1', 'You become what you give your attention to.');
+    H('h3', 'e3', 'Boredom is the price of depth, and depth is the point.', { url: 'https://mag.example/e3' });
+    H('h4', 'e3', 'A story that never slows down never lets you feel anything.');
+    H('h5', 'e4', 'Every map is an argument about what matters.');
+    H('h6', null, 'The best sentences read as if they were always there.', { url: 'https://elsewhere.test/post' });
+  }
   const state = {
     novels: Object.fromEntries(novels.map((n) => [n.id, n])),
     logs: Object.fromEntries(logs.map((l) => [l.id, l])),
+    charts: {}, essays, highlights,
     settings: { defaultWpc: 2000, sources: ['WebNovel', 'Royal Road', 'AO3', 'ScribbleHub', 'Other'], updatedAt: 0 },
   };
   localStorage.setItem('shelfmark:v1', JSON.stringify(state));
