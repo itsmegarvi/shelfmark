@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { SOURCE_HINTS, detectSource, essayFilterOptions, earliestReadYm, showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
+import { SOURCE_HINTS, planNovelShare, detectSource, essayFilterOptions, earliestReadYm, showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -168,7 +168,7 @@ function toast(msg, actions) {
   for (const action of list) {
     const b = document.createElement('button');
     b.textContent = action.label;
-    b.onclick = () => { action.fn(); t.classList.remove('show'); hideToastLayer(t); };
+    b.onclick = () => { t.classList.remove('show'); hideToastLayer(t); action.fn(); };
     t.appendChild(b);
   }
   t.classList.add('show');
@@ -1085,10 +1085,39 @@ async function runShare(q) {
   const share = parseShare({ title: q.get('title'), text: q.get('text'), url: q.get('url') });
   history.replaceState(null, '', './'); // a reload must never re-import
   if (share.kind === 'none') return toast('Nothing to save from that share');
+  // Signed-in users may have this page on another device: let the first sync land (max 4 s) before deciding.
+  await Promise.race([syncReady, new Promise((r) => setTimeout(r, 4000))]);
+  // No settings writes anywhere in here: this runs at boot, and a fresh settings.updatedAt would beat newer cloud settings.
+  const plan = share.url
+    ? planNovelShare(share, { novels: Object.values(state.novels || {}).filter((n) => !n.deleted), sources: state.settings.sources })
+    : { action: 'essay' };
+  const novel = plan.novelId ? state.novels[plan.novelId] : null;
+  if (plan.action === 'log' && novel) {
+    setLibSide('novels', { stamp: false });
+    const res = logChapters(novel.id, plan.n - (novel.chaptersRead || 0));
+    toast(`Now on chapter ${plan.n} · ${novel.title}`, [
+      { label: 'Undo', fn: () => undoLog(res) },
+      { label: 'Save as essay instead', fn: () => { undoLog(res); saveShareAsEssay(share); } },
+    ]);
+  } else if (plan.action === 'ahead' && novel) {
+    setLibSide('novels', { stamp: false });
+    toast(`Already at chapter ${novel.chaptersRead || 0} · ${novel.title}`, { label: 'Open', fn: () => openLog(novel.id) });
+  } else if (plan.action === 'confirm' && novel) {
+    setLibSide('novels', { stamp: false });
+    openLog(novel.id);
+    const read = novel.chaptersRead || 0;
+    lf.upTo.value = plan.n != null && plan.n > read ? plan.n : read + 1; // never lowers progress
+    lf.upTo.dispatchEvent(new Event('input', { bubbles: true }));
+  } else if (plan.action === 'landing' && novel) {
+    setLibSide('novels', { stamp: false });
+    toast(`${novel.title} is already in your library`, { label: 'Log reading', fn: () => openLog(novel.id) });
+  } else {
+    saveShareAsEssay(share); // essay, or 'pick' until the novel picker lands (Task 4)
+  }
+}
+function saveShareAsEssay(share) {
   // No settings stamp: this runs at boot, before the first sync. A saved essay already hides the intro card.
   setLibSide('essays', { stamp: false });
-  // Signed-in users may have this page on another device: let the first sync land (max 4 s) before the duplicate check.
-  await Promise.race([syncReady, new Promise((r) => setTimeout(r, 4000))]);
   const plan = planShare(share, liveEssays());
   if (plan.action === 'open') {
     openEssay(plan.essayId);
