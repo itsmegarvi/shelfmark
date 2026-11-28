@@ -1,6 +1,6 @@
 // Bump CACHE when you change any app file so installed copies update.
-const CACHE = 'shelfmark-v1.5.1';
-const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'firebase-config.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'shelfmark-v1.6.0';
+const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'stats.js', 'firebase-config.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

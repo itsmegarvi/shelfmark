@@ -1,4 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
+import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
 const CFG_KEY = 'shelfmark:fbconfig';
@@ -27,7 +28,7 @@ function loadConfig() {
 }
 const firebaseConfig = loadConfig();
 
-const VERSION = '1.5.1';
+const VERSION = '1.6.0';
 const LS_KEY = 'shelfmark:v1';
 const FIREBASE_V = '10.12.2';
 const DEFAULT_SOURCES = ['AsuraNovels', 'WebNovel', 'LightWebNovelReads', 'NovelCodex', 'WuxiaWorld', 'AO3', 'Royal Road', 'ScribbleHub', 'Other'];
@@ -60,22 +61,13 @@ function applyAccent() {
   root.setProperty('--accent-ink', isDark ? '#14161c' : '#ffffff');
   root.setProperty('--bar', isDark ? dark : light);
 }
-darkMQ.addEventListener?.('change', applyAccent);
-const KINDS = ['novels', 'logs'];
+darkMQ.addEventListener?.('change', () => { applyAccent(); render(); });
+const KINDS = ['novels', 'logs', 'charts'];
 
 /* ---------------- utils ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
-const pad = (n) => String(n).padStart(2, '0');
-const dayStr = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const parseDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
-const addDays = (s, n) => { const d = parseDay(s); d.setDate(d.getDate() + n); return dayStr(d); };
-const daysBetween = (a, b) => Math.round((parseDay(b) - parseDay(a)) / 86400000);
-const nf = new Intl.NumberFormat();
-const num = (n) => nf.format(Math.round(n || 0));
-const compact = (n) => new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n || 0);
 const int = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : null; };
 const clean = (o) => JSON.parse(JSON.stringify(o));
 const prettyDay = (s) => parseDay(s).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: s.slice(0, 4) === String(new Date().getFullYear()) ? undefined : 'numeric' });
@@ -88,10 +80,11 @@ function load() {
     if (s && s.novels && s.logs) {
       s.settings = { defaultWpc: 2000, sources: DEFAULT_SOURCES, updatedAt: 0, fetcherUrl: '', sampleSize: 20, ...(s.settings || {}) };
       for (const src of ['NovelCodex', 'WuxiaWorld']) if (!s.settings.sources.includes(src)) s.settings.sources = [...s.settings.sources.filter((x) => x !== 'Other'), src, 'Other'];
+      s.charts ||= {};
       return s;
     }
   } catch {}
-  return { novels: {}, logs: {}, settings: { defaultWpc: 2000, sources: DEFAULT_SOURCES, updatedAt: 0 } };
+  return { novels: {}, logs: {}, charts: {}, settings: { defaultWpc: 2000, sources: DEFAULT_SOURCES, updatedAt: 0 } };
 }
 function persist() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(state)); }
@@ -170,6 +163,7 @@ function detectSource(url) {
 let currentView = 'library';
 function show(view) {
   currentView = view;
+  if (view === 'charts') chartTopId = null;
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
   $$('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
   $('#fab').classList.toggle('hidden', view !== 'library');
@@ -203,7 +197,53 @@ const lib = { status: 'reading', source: 'all', q: '', sort: 'updated' };
 $('#search').addEventListener('input', (e) => { lib.q = e.target.value.trim().toLowerCase(); renderLibrary(); });
 $('#sort').addEventListener('change', (e) => { lib.sort = e.target.value; renderLibrary(); });
 
+function renderStreakCard() {
+  const card = $('#streakCard'), list = novels();
+  card.classList.toggle('hidden', !list.length);
+  if (!list.length) return;
+  const perDay = perDayChapters(logs()), today = dayStr();
+  const info = streakInfo(perDay, today), nudge = streakNudge(info);
+  card.setAttribute('aria-label', `Reading streak: ${info.current} ${info.current === 1 ? 'day' : 'days'}. Open calendar`);
+  card.innerHTML = `
+    <span class="streak-row"><span><span class="streak-big">🔥 ${info.current}</span> <span class="streak-meta">day streak</span></span><span class="streak-meta">Best ${info.best} ›</span></span>
+    <span class="week-strip">${weekStrip(perDay, today).map((d) => `<span class="${d.state}"><i></i>${d.letter}</span>`).join('')}</span>
+    <span class="streak-nudge ${nudge.tone}">${esc(nudge.text)}</span>`;
+}
+
+function openStreakSheet(ym) {
+  const all = logs(), perDay = perDayChapters(all), today = dayStr();
+  const info = streakInfo(perDay, today), nudge = streakNudge(info);
+  const cal = monthCalendar(perDay, ym, today, firstLogDay(all)?.slice(0, 7) ?? null);
+  $('#streakTitle').textContent = `🔥 ${info.current} day streak`;
+  const cells = cal.cells.map((c) => {
+    if (c.isFuture) return '<span class="future"></span>';
+    const title = `${new Date(c.d + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: ${c.chapters} chapter${c.chapters === 1 ? '' : 's'}`;
+    return `<span class="${[c.level ? 'l' + c.level : '', c.isToday ? 'today' : ''].filter(Boolean).join(' ')}" title="${esc(title)}">${c.day}</span>`;
+  });
+  $('#streakBody').innerHTML = `
+    <div class="streak-nudge ${nudge.tone}">${esc(nudge.text)}</div>
+    <div class="cal-nav">
+      <button type="button" class="ghost small" data-ym="${cal.prevYm || ''}" aria-label="Previous month" ${cal.prevYm ? '' : 'disabled'}>‹</button>
+      <b>${esc(cal.label)}</b>
+      <button type="button" class="ghost small" data-ym="${cal.nextYm || ''}" aria-label="Next month" ${cal.nextYm ? '' : 'disabled'}>›</button>
+    </div>
+    <div class="cal">${[...'MTWTFSS'].map((l) => `<em>${l}</em>`).join('')}${'<span class="pad"></span>'.repeat(cal.lead)}${cells.join('')}</div>
+    <div class="stats">
+      <div class="stat"><b>${info.best}</b><span>best streak</span></div>
+      <div class="stat"><b>${cal.daysRead}</b><span>days read</span></div>
+      <div class="stat"><b>${cal.chPerDay.toFixed(1)}</b><span>ch / day</span></div>
+    </div>`;
+  const dlg = $('#streakDialog');
+  if (!dlg.open) dlg.showModal();
+}
+$('#streakCard').addEventListener('click', () => openStreakSheet(dayStr().slice(0, 7)));
+$('#streakBody').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ym]');
+  if (b && b.dataset.ym) openStreakSheet(b.dataset.ym);
+});
+
 function renderLibrary() {
+  renderStreakCard();
   const all = novels();
   const statusCounts = { all: all.length };
   all.forEach((n) => (statusCounts[n.status] = (statusCounts[n.status] || 0) + 1));
@@ -319,6 +359,203 @@ qm.addEventListener('click', (e) => {
 document.addEventListener('click', (e) => { if (!e.target.closest('.quick-menu, [data-more]')) closeQuickMenu(); });
 window.addEventListener('scroll', closeQuickMenu, { passive: true });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeQuickMenu(); });
+
+/* ---------------- Charts ---------------- */
+let chartTopId = null;
+const chartCtx = () => ({ novels: novels(), logs: logs(), defaultWpc: state.settings.defaultWpc || 2000, today: dayStr(), statusLabel: STATUS_LABEL });
+const chartColors = () => piePalette(ACCENTS, state.settings.accent || 'orange', darkMQ.matches);
+// Customize sheet: edits a draft copy; nothing is stored until Save as new / Update.
+let ccDraft = null, ccEditingId = null;
+const ccChips = (items, isOn, attr) => items.map(([k, l]) => `<button type="button" class="chip ${isOn(k) ? 'active' : ''}" ${attr}="${esc(k)}">${esc(l)}</button>`).join('');
+function ccRender({ keepName } = {}) {
+  const d = ccDraft, dlg = $('#chartDialog');
+  if (!d.nameEdited && !keepName) $('#ccName').value = chartName(d, dayStr());
+  $('#ccPreview').innerHTML = chartHtml(d, aggregate(d, chartCtx()), chartColors());
+  $('#ccMeasure').innerHTML = ccChips(MEASURES, (k) => d.measure === k, 'data-v');
+  $('#ccGroup').innerHTML = ccChips(GROUPS, (k) => d.groupBy === k, 'data-v');
+  $('#ccPeriod').innerHTML = ccChips(PERIODS, (k) => d.period === k, 'data-v');
+  $('#ccType').innerHTML = ccChips([['bar', 'Bar'], ['pie', 'Pie']], (k) => d.type === k, 'data-v');
+  const pieChip = $('#ccType [data-v="pie"]'); // Month always draws columns, so Pie isn't offered for it
+  if (pieChip) { pieChip.disabled = d.groupBy === 'month'; pieChip.title = pieChip.disabled ? 'Month is always drawn as columns' : ''; }
+  $('#ccCustom').hidden = d.period !== 'custom';
+  const tags = collectTags(novels());
+  const sets = { status: STATUSES, source: state.settings.sources.map((s) => [s, s]), tag: tags.map((t) => [t, t]) };
+  for (const [key, label] of [['status', 'Status'], ['source', 'Source'], ['tag', 'Tag']]) {
+    const box = $('#cc' + label, dlg), sel = d.filters[key] || [];
+    $('summary', box).textContent = `${label}: ${sel.length ? sel.length + ' selected' : 'any'}`;
+    const opts = filterOptions(sets[key].map(([k]) => k), sel).map((k) => sets[key].find(([x]) => x === k) || [k, k]);
+    $('.cc-chips', box).innerHTML = opts.length ? ccChips(opts, (k) => sel.includes(k), 'data-v') : '<span class="muted">No tags yet</span>';
+  }
+}
+const CC_FIELDS = ['measure', 'groupBy', 'period', 'from', 'to', 'filters', 'type', 'nameEdited'];
+const ccEditable = () => Object.fromEntries(CC_FIELDS.map((k) => [k, structuredClone(ccDraft[k])]));
+function openChartEditor(chart) {
+  if (chart && !isSupportedChart(chart)) return toast('Needs a newer version of Shelfmark to edit this chart');
+  try { ccOpen(chart); } catch (err) { console.error('chart editor failed', err); toast("Couldn't open the chart editor"); }
+}
+function ccOpen(chart) {
+  ccDraft = structuredClone(chart || BUILTIN_CHART);
+  ccDraft.filters = { status: [], source: [], tag: [], ...(ccDraft.filters || {}) };
+  ccEditingId = chart?.id && state.charts[chart.id] && !state.charts[chart.id].deleted ? chart.id : null;
+  $('#ccName').value = ccDraft.nameEdited ? ccDraft.name : '';
+  $('#ccFrom').value = ccDraft.from || ''; $('#ccTo').value = ccDraft.to || '';
+  $('#ccUpdate').hidden = !ccEditingId;
+  ccRender();
+  $('#chartDialog').showModal();
+}
+function ccSave(id, base, over) {
+  if (!id) return;
+  if (ccDraft.period === 'custom') [ccDraft.from, ccDraft.to] = rangeFor(ccDraft, dayStr());
+  const name = ccDraft.nameEdited ? ccDraft.name.trim() : chartName(ccDraft, dayStr());
+  put('charts', { ...base, ...ccEditable(), ...over, id, name });
+  chartTopId = id;
+  $('#chartDialog').close();
+  renderCharts();
+}
+$('#chartDialog').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-v]');
+  if (chip) {
+    const v = chip.dataset.v, box = chip.closest('[id]'), d = ccDraft;
+    const fkey = { ccStatus: 'status', ccSource: 'source', ccTag: 'tag' }[box.id];
+    if (fkey) d.filters[fkey] = toggleIn(d.filters[fkey], v);
+    else if (box.id === 'ccMeasure') d.measure = v;
+    else if (box.id === 'ccGroup') { d.groupBy = v; if (v === 'month') d.type = 'bar'; }
+    else if (box.id === 'ccPeriod') {
+      d.period = v;
+      if (v === 'custom' && (!d.from || !d.to)) {
+        [d.from, d.to] = rangeFor(d, dayStr());
+        $('#ccFrom').value = d.from; $('#ccTo').value = d.to;
+      }
+    }
+    else if (box.id === 'ccType') { if (!(v === 'pie' && d.groupBy === 'month')) d.type = v; }
+    return ccRender();
+  }
+  if (e.target.closest('#ccSaveNew')) return ccSave(newId(), {}, { order: nextOrder(state.charts), createdAt: Date.now(), deleted: false });
+  if (e.target.closest('#ccUpdate')) {
+    const cur = ccEditingId && state.charts[ccEditingId];
+    if (!cur) return;
+    if (cur.deleted) { $('#ccUpdate').hidden = true; ccEditingId = null; return toast('Deleted on another device. Use Save as new'); }
+    return ccSave(ccEditingId, cur, {});
+  }
+});
+$('#ccName').addEventListener('input', (e) => {
+  const v = e.target.value.trim();
+  ccDraft.nameEdited = !!v; ccDraft.name = e.target.value;
+  ccRender({ keepName: !!v });
+});
+$('#ccFrom').addEventListener('change', (e) => { ccDraft.from = e.target.value || null; ccRender(); });
+$('#ccTo').addEventListener('change', (e) => { ccDraft.to = e.target.value || null; ccRender(); });
+// Default after a delete: what effectiveDefault's fallback would pick from the remaining live charts.
+const defaultIdAfterDelete = () => liveCharts(state.charts)[0]?.id ?? null;
+const chartTitle = (c) => c.name || chartName(c);
+function topChart() {
+  const t = chartTopId && state.charts[chartTopId];
+  return t && !t.deleted ? t : effectiveDefault(state.charts, state.settings);
+}
+function gridCharts(top) { return liveCharts(state.charts).filter((c) => c.id !== top.id); }
+
+function renderCharts() {
+  const top = topChart(), isDef = top.id === effectiveDefault(state.charts, state.settings).id;
+  const colors = chartColors(), ctx = chartCtx();
+  const safeHtml = (c, opts) => {
+    const note = (msg) => (opts?.mini ? `<div class="muted chart-empty">${msg}</div>` : `<div class="empty chart-empty">${msg}</div>`);
+    if (!isSupportedChart(c)) return note('Needs a newer version of Shelfmark');
+    try { return chartHtml(c, aggregate(c, ctx), colors, opts); }
+    catch (err) { console.error('chart render failed', c.id, err); return note("Couldn't draw this chart"); }
+  };
+  const defId = effectiveDefault(state.charts, state.settings).id;
+  const title = (isDef ? '★ ' : '') + chartTitle(top);
+  const sub = top.nameEdited ? `<div class="sub muted">${esc(periodLabel(top, ctx.today))}</div>` : '<div class="sub"></div>';
+  $('#chartTop').innerHTML = `<div class="card chart-top">
+    <h3 title="${esc(title)}">${esc(title)}</h3>${sub}
+    ${safeHtml(top)}
+    <div class="actions">
+      <button class="ghost" data-cedit>Customize</button>
+      <button class="ghost more" data-cmenu="top" aria-label="Chart menu" aria-haspopup="menu">⋯</button>
+    </div></div>`;
+  $('#chartGrid').innerHTML = gridCharts(top).map((c) => `<div class="chart-mini" data-cshow="${esc(c.id)}">
+      <div class="head"><h4 title="${esc(chartTitle(c))}">${c.id === defId ? '★ ' : ''}${esc(chartTitle(c))}</h4>
+        <button class="more" data-cmenu="${esc(c.id)}" aria-label="Chart menu" aria-haspopup="menu">⋯</button></div>
+      <div class="body">${safeHtml(c, { mini: true })}</div></div>`).join('')
+    + '<button class="chart-new" data-cnew>＋ New chart</button>';
+}
+
+const cm = document.createElement('div');
+cm.className = 'quick-menu chart-menu hidden';
+cm.setAttribute('role', 'menu');
+document.body.appendChild(cm);
+function closeChartMenu() { cm.classList.add('hidden'); cm.dataset.key = ''; }
+function openChartMenu(key, anchor) {
+  if (cm.dataset.key === key && !cm.classList.contains('hidden')) return closeChartMenu();
+  const top = topChart(), isTop = key === 'top';
+  const c = isTop ? top : state.charts[key];
+  if (!c) return;
+  const isDef = c.id === effectiveDefault(state.charts, state.settings).id;
+  const item = (act, label, extra = '') => `<button role="menuitem" data-act="${act}" ${extra}>${label}</button>`;
+  let html;
+  if (isTop && !top.id) html = item('save', 'Save as chart');
+  else {
+    const grid = isTop ? [] : gridCharts(top), i = grid.findIndex((g) => g.id === c.id);
+    html = (isTop ? '' : item('top', 'Show on top'))
+      + (isSupportedChart(c) ? item('edit', 'Edit') : '')
+      + (isDef ? '' : item('default', '★ Make default'))
+      + (isTop ? '' : item('up', 'Move up', i <= 0 ? 'disabled' : '') + item('down', 'Move down', i >= grid.length - 1 ? 'disabled' : ''))
+      + item('delete', 'Delete', 'class="danger-item"');
+  }
+  cm.dataset.key = key;
+  cm.dataset.id = c.id || '';
+  cm.innerHTML = html;
+  cm.classList.remove('hidden');
+  const r = anchor.getBoundingClientRect(), w = cm.offsetWidth, h = cm.offsetHeight;
+  cm.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
+  const below = r.bottom + 6 + h < window.innerHeight - 80;
+  cm.style.top = (below ? r.bottom + 6 : r.top - h - 6) + window.scrollY + 'px';
+}
+function deleteChart(c) {
+  const wasDefault = c.id === effectiveDefault(state.charts, state.settings).id;
+  if (chartTopId === c.id) chartTopId = null;
+  put('charts', { ...c, deleted: true }); // clears chartTopId first so the re-render doesn't show a deleted chart
+  if (wasDefault) putSettings({ defaultChartId: defaultIdAfterDelete() });
+  toast('Chart deleted', { label: 'Undo', fn: () => put('charts', { ...c, deleted: false }) });
+}
+function moveChart(c, dir) {
+  const grid = gridCharts(topChart()), i = grid.findIndex((g) => g.id === c.id), n = grid[i + dir];
+  if (!n) return;
+  for (const [x, o] of distinctOrders(grid)) { put('charts', { ...x, order: o }, { silent: true }); x.order = o; }
+  const a = c.order, b = n.order;
+  put('charts', { ...n, order: a }, { silent: true });
+  put('charts', { ...c, order: b });
+}
+cm.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b || b.disabled) return;
+  const c = state.charts[cm.dataset.id] || null, act = b.dataset.act;
+  closeChartMenu();
+  if (act === 'save') {
+    const id = newId();
+    put('charts', { ...BUILTIN_CHART, id, order: nextOrder(state.charts), name: chartName(BUILTIN_CHART), createdAt: Date.now() }, { silent: true });
+    putSettings({ defaultChartId: id });
+    return;
+  }
+  if (!c) return;
+  if (act === 'top') { chartTopId = c.id; renderCharts(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  else if (act === 'edit') openChartEditor(c);
+  else if (act === 'default') putSettings({ defaultChartId: c.id });
+  else if (act === 'up') moveChart(c, -1);
+  else if (act === 'down') moveChart(c, 1);
+  else if (act === 'delete') deleteChart(c);
+});
+$('#view-charts').addEventListener('click', (e) => {
+  const m = e.target.closest('[data-cmenu]');
+  if (m) return openChartMenu(m.dataset.cmenu, m);
+  if (e.target.closest('[data-cedit]')) return openChartEditor(topChart());
+  if (e.target.closest('[data-cnew]')) return openChartEditor(null);
+  const card = e.target.closest('[data-cshow]');
+  if (card) { chartTopId = card.dataset.cshow; renderCharts(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+});
+document.addEventListener('click', (e) => { if (!e.target.closest('.chart-menu, [data-cmenu]')) closeChartMenu(); });
+window.addEventListener('scroll', closeChartMenu, { passive: true });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeChartMenu(); });
 
 /* ---------------- Novel dialog ---------------- */
 const nd = $('#novelDialog');
@@ -565,26 +802,8 @@ lf.addEventListener('submit', (e) => {
 });
 
 /* ---------------- Recap ---------------- */
-const PERIODS = [
-  ['week', 'This week'], ['month', 'This month'], ['lastmonth', 'Last month'],
-  ['30d', 'Last 30 days'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom'],
-];
 let period = 'month';
-function periodRange(p) {
-  const today = dayStr();
-  const d = new Date();
-  if (p === 'week') { const dow = (d.getDay() + 6) % 7; return [addDays(today, -dow), today]; }
-  if (p === 'month') return [`${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`, today];
-  if (p === 'lastmonth') {
-    const s = new Date(d.getFullYear(), d.getMonth() - 1, 1), e = new Date(d.getFullYear(), d.getMonth(), 0);
-    return [dayStr(s), dayStr(e)];
-  }
-  if (p === '30d') return [addDays(today, -29), today];
-  if (p === 'year') return [`${d.getFullYear()}-01-01`, today];
-  if (p === 'custom') return [$('#rangeFrom').value || addDays(today, -6), $('#rangeTo').value || today];
-  const first = logs().filter((l) => !l.backfill).map((l) => l.day).sort()[0];
-  return [first || today, today];
-}
+const periodRange = (p) => rangeFor({ period: p, from: $('#rangeFrom').value || null, to: $('#rangeTo').value || null }, dayStr(), firstLogDay(logs()));
 $('#rangeFrom').addEventListener('change', renderRecap);
 $('#rangeTo').addEventListener('change', renderRecap);
 
@@ -622,14 +841,7 @@ function computeRecap(from, to, allTime) {
 
   return { from, to, chapters, words, backfillCh, top, bySource, tags, perDay, activeDays, longest, completed, started, spanDays, inRangeCh: chapters - backfillCh };
 }
-function currentStreak() {
-  const days = new Set(logs().filter((l) => !l.backfill && l.chapters > 0).map((l) => l.day));
-  let d = dayStr();
-  if (!days.has(d)) d = addDays(d, -1);
-  let s = 0;
-  while (days.has(d)) { s++; d = addDays(d, -1); }
-  return s;
-}
+const currentStreak = () => streakInfo(perDayChapters(logs()), dayStr()).current;
 function chartSvg(r) {
   const span = daysBetween(r.from, r.to) + 1;
   let buckets = [];
@@ -647,23 +859,7 @@ function chartSvg(r) {
     }
     if (buckets.length > 36) buckets = buckets.slice(-36);
   }
-  const W = 600, H = 160, padB = 20, padT = 14;
-  const max = Math.max(1, ...buckets.map((b) => b.v));
-  const bw = W / buckets.length;
-  const every = Math.ceil(buckets.length / 12);
-  const bars = buckets.map((b, i) => {
-    const h = (b.v / max) * (H - padB - padT);
-    const x = i * bw + bw * 0.15;
-    return `<rect class="bar" x="${x.toFixed(1)}" y="${(H - padB - h).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${Math.max(b.v ? 2 : 0, h).toFixed(1)}" rx="2"><title>${esc(b.k)}: ${b.v} ch</title></rect>` +
-      (i % every === 0 ? `<text class="axis" x="${(i * bw + bw / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle">${esc(b.label)}</text>` : '');
-  }).join('');
-  return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Chapters over time">
-    <line class="grid" x1="0" x2="${W}" y1="${H - padB}" y2="${H - padB}"/>
-    <text class="axis" x="0" y="10">${max} ch</text>${bars}</svg>`;
-}
-function hbars(entries, fmt) {
-  const max = Math.max(1, ...entries.map((e) => e[1]));
-  return `<div class="hbars">${entries.map(([name, v]) => `<div class="hbar"><span class="name">${esc(name)}</span><span class="val">${fmt(v)}</span><div class="track"><i style="width:${(v / max) * 100}%"></i></div></div>`).join('')}</div>`;
+  return columnsSvg(buckets.map((b) => ({ key: b.k, label: b.label, value: b.v })), (v) => v + ' ch', { label: 'Chapters over time' });
 }
 function renderRecap() {
   $('#periodChips').innerHTML = PERIODS.map(([k, l]) => `<button class="chip ${period === k ? 'active' : ''}" data-p="${k}">${l}</button>`).join('');
@@ -822,7 +1018,7 @@ $('#testFetcher').addEventListener('click', async () => {
   catch (e) { toast('Could not reach Worker: ' + e.message); }
 });
 $('#exportBtn').addEventListener('click', () => {
-  const data = { app: 'shelfmark', version: VERSION, exportedAt: new Date().toISOString(), settings: state.settings, novels: Object.values(state.novels), logs: Object.values(state.logs) };
+  const data = { app: 'shelfmark', version: VERSION, exportedAt: new Date().toISOString(), settings: state.settings, novels: Object.values(state.novels), logs: Object.values(state.logs), charts: Object.values(state.charts) };
   download(`shelfmark-${dayStr()}.json`, JSON.stringify(data, null, 2), 'application/json');
 });
 $('#exportCsvBtn').addEventListener('click', () => {
@@ -838,11 +1034,7 @@ $('#importFile').addEventListener('change', async (e) => {
     const data = JSON.parse(await f.text());
     if (!Array.isArray(data.novels) || !Array.isArray(data.logs)) throw new Error('Not a Shelfmark export');
     let changed = 0;
-    KINDS.forEach((k) => data[k].forEach((o) => {
-      if (!o?.id) return;
-      const cur = state[k][o.id];
-      if (!cur || (o.updatedAt || 0) > (cur.updatedAt || 0)) { state[k][o.id] = o; cloudPut(k, o); changed++; }
-    }));
+    KINDS.forEach((k) => mergeByUpdatedAt(state[k], data[k]).forEach((o) => { cloudPut(k, o); changed++; }));
     if (data.settings && (data.settings.updatedAt || 0) > (state.settings.updatedAt || 0)) { state.settings = { ...state.settings, ...data.settings }; cloudPutSettings(); }
     persist(); render();
     toast(`Imported ${changed} records`);
@@ -969,6 +1161,7 @@ function render() {
   applyAccent();
   if (currentView === 'library') renderLibrary();
   if (currentView === 'recap') renderRecap();
+  if (currentView === 'charts') renderCharts();
   if (currentView === 'history') renderHistory();
   if (currentView === 'settings') renderSettings();
 }
@@ -980,6 +1173,7 @@ if (pendingFetcher) {
   if (/^https:\/\//i.test(u)) { state.settings = { ...state.settings, fetcherUrl: u, updatedAt: Date.now() }; persist(); setTimeout(() => toast('Auto-fetch set up from link'), 600); }
 }
 if (!novels().some((n) => n.status === 'reading')) lib.status = 'all';
+seedStarters(state.charts, state.settings) && persist();
 renderAccount();
 render();
 initFirebase();
