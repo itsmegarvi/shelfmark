@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt } from './stats.js';
+import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
 const CFG_KEY = 'shelfmark:fbconfig';
@@ -61,7 +61,7 @@ function applyAccent() {
   root.setProperty('--accent-ink', isDark ? '#14161c' : '#ffffff');
   root.setProperty('--bar', isDark ? dark : light);
 }
-darkMQ.addEventListener?.('change', applyAccent);
+darkMQ.addEventListener?.('change', () => { applyAccent(); render(); });
 const KINDS = ['novels', 'logs', 'charts'];
 
 /* ---------------- utils ---------------- */
@@ -231,7 +231,7 @@ function openStreakSheet(ym) {
     <div class="stats">
       <div class="stat"><b>${info.best}</b><span>best streak</span></div>
       <div class="stat"><b>${cal.daysRead}</b><span>days read</span></div>
-      <div class="stat"><b>${cal.chPerDay}</b><span>ch / day</span></div>
+      <div class="stat"><b>${cal.chPerDay.toFixed(1)}</b><span>ch / day</span></div>
     </div>`;
   const dlg = $('#streakDialog');
   if (!dlg.open) dlg.showModal();
@@ -381,7 +381,8 @@ function ccRender({ keepName } = {}) {
   for (const [key, label] of [['status', 'Status'], ['source', 'Source'], ['tag', 'Tag']]) {
     const box = $('#cc' + label, dlg), sel = d.filters[key] || [];
     $('summary', box).textContent = `${label}: ${sel.length ? sel.length + ' selected' : 'any'}`;
-    $('.cc-chips', box).innerHTML = sets[key].length ? ccChips(sets[key], (k) => sel.includes(k), 'data-v') : '<span class="muted">No tags yet</span>';
+    const opts = filterOptions(sets[key].map(([k]) => k), sel).map((k) => sets[key].find(([x]) => x === k) || [k, k]);
+    $('.cc-chips', box).innerHTML = opts.length ? ccChips(opts, (k) => sel.includes(k), 'data-v') : '<span class="muted">No tags yet</span>';
   }
 }
 function openChartEditor(chart) {
@@ -395,6 +396,8 @@ function openChartEditor(chart) {
   $('#chartDialog').showModal();
 }
 function ccSave(id, base, over) {
+  if (!id) return;
+  if (ccDraft.period === 'custom') [ccDraft.from, ccDraft.to] = rangeFor(ccDraft, dayStr());
   const name = ccDraft.nameEdited ? ccDraft.name.trim() : chartName(ccDraft, dayStr());
   put('charts', { ...base, ...ccDraft, ...over, id, name });
   chartTopId = id;
@@ -409,12 +412,18 @@ $('#chartDialog').addEventListener('click', (e) => {
     if (fkey) d.filters[fkey] = toggleIn(d.filters[fkey], v);
     else if (box.id === 'ccMeasure') d.measure = v;
     else if (box.id === 'ccGroup') d.groupBy = v;
-    else if (box.id === 'ccPeriod') d.period = v;
+    else if (box.id === 'ccPeriod') {
+      d.period = v;
+      if (v === 'custom' && (!d.from || !d.to)) {
+        [d.from, d.to] = rangeFor(d, dayStr());
+        $('#ccFrom').value = d.from; $('#ccTo').value = d.to;
+      }
+    }
     else if (box.id === 'ccType') d.type = v;
     return ccRender();
   }
   if (e.target.closest('#ccSaveNew')) return ccSave(newId(), {}, { order: nextOrder(state.charts), createdAt: Date.now(), deleted: false });
-  if (e.target.closest('#ccUpdate')) return ccSave(ccEditingId, state.charts[ccEditingId], {});
+  if (e.target.closest('#ccUpdate')) return ccEditingId && ccSave(ccEditingId, state.charts[ccEditingId], {});
 });
 $('#ccName').addEventListener('input', (e) => {
   const v = e.target.value.trim();
@@ -435,11 +444,15 @@ function gridCharts(top) { return liveCharts(state.charts).filter((c) => c.id !=
 function renderCharts() {
   const top = topChart(), isDef = top.id === effectiveDefault(state.charts, state.settings).id;
   const colors = chartColors(), ctx = chartCtx();
+  const safeHtml = (c, opts) => {
+    try { return chartHtml(c, aggregate(c, ctx), colors, opts); }
+    catch (err) { console.error('chart render failed', c.id, err); return chartHtml(c, [], colors, opts); }
+  };
   const title = (isDef ? '★ ' : '') + chartTitle(top);
   const sub = top.nameEdited ? `<div class="sub muted">${esc(periodLabel(top, ctx.today))}</div>` : '<div class="sub"></div>';
   $('#chartTop').innerHTML = `<div class="card chart-top">
     <h3 title="${esc(title)}">${esc(title)}</h3>${sub}
-    ${chartHtml(top, aggregate(top, ctx), colors)}
+    ${safeHtml(top)}
     <div class="actions">
       <button class="ghost" data-cedit>Customize</button>
       <button class="ghost more" data-cmenu="top" aria-label="Chart menu" aria-haspopup="menu">⋯</button>
@@ -447,7 +460,7 @@ function renderCharts() {
   $('#chartGrid').innerHTML = gridCharts(top).map((c) => `<div class="chart-mini" data-cshow="${esc(c.id)}">
       <div class="head"><h4 title="${esc(chartTitle(c))}">${esc(chartTitle(c))}</h4>
         <button class="more" data-cmenu="${esc(c.id)}" aria-label="Chart menu" aria-haspopup="menu">⋯</button></div>
-      <div class="body">${chartHtml(c, aggregate(c, ctx), colors, { mini: true })}</div></div>`).join('')
+      <div class="body">${safeHtml(c, { mini: true })}</div></div>`).join('')
     + '<button class="chart-new" data-cnew>＋ New chart</button>';
 }
 
@@ -492,6 +505,7 @@ function deleteChart(c) {
 function moveChart(c, dir) {
   const grid = gridCharts(topChart()), i = grid.findIndex((g) => g.id === c.id), n = grid[i + dir];
   if (!n) return;
+  for (const [x, o] of distinctOrders(grid)) { put('charts', { ...x, order: o }, { silent: true }); x.order = o; }
   const a = c.order, b = n.order;
   put('charts', { ...n, order: a }, { silent: true });
   put('charts', { ...c, order: b });

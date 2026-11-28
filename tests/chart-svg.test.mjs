@@ -73,7 +73,10 @@ test('chartHtml bar routing', () => {
 
 test('columnsSvg mini has no text; full has axis text and tooltips', () => {
   const groups = [g('a', 3), g('b', 0)];
-  assert.ok(!columnsSvg(groups, fmt, { mini: true }).includes('<text'));
+  const mini = columnsSvg(groups, fmt, { mini: true });
+  assert.ok(!mini.includes('<text'));
+  assert.ok(mini.includes('preserveAspectRatio="none"'));
+  assert.ok(!columnsSvg(groups, fmt).includes('preserveAspectRatio'));
   const full = columnsSvg(groups, fmt);
   assert.ok(full.includes('<text'));
   assert.ok(full.includes('<title>a: 3 ch</title>'));

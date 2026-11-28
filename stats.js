@@ -250,7 +250,7 @@ export function columnsSvg(groups, fmt, { mini = false, label = 'Chart' } = {}) 
     return `<rect class="bar" x="${x.toFixed(1)}" y="${(H - padB - h).toFixed(1)}" width="${(bw * 0.7).toFixed(1)}" height="${Math.max(g.value ? 2 : 0, h).toFixed(1)}" rx="2"><title>${esc(g.key)}: ${esc(fmt(g.value))}</title></rect>` +
       (!mini && i % every === 0 ? `<text class="axis" x="${(i * bw + bw / 2).toFixed(1)}" y="${H - 5}" text-anchor="middle">${esc(g.label)}</text>` : '');
   }).join('');
-  return `<svg class="chart${mini ? ' mini' : ''}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(label)}">
+  return `<svg class="chart${mini ? ' mini' : ''}" viewBox="0 0 ${W} ${H}"${mini ? ' preserveAspectRatio="none"' : ''} role="img" aria-label="${esc(label)}">
     <line class="grid" x1="0" x2="${W}" y1="${H - padB}" y2="${H - padB}"/>
     ${mini ? '' : `<text class="axis" x="0" y="10">${esc(fmt(max))}</text>`}${bars}</svg>`;
 }
@@ -314,12 +314,23 @@ export function effectiveDefault(chartsMap, settings) {
 export const nextOrder = (chartsMap) => Math.max(0, ...Object.values(chartsMap).map((c) => c.order || 0)) + 1;
 export function mergeByUpdatedAt(target, incoming = []) {
   const replaced = [];
-  for (const o of incoming) {
+  const list = Array.isArray(incoming) ? incoming : [];
+  for (const o of list) {
     if (!o?.id) continue;
     const cur = target[o.id];
     if (!cur || (o.updatedAt || 0) > (cur.updatedAt || 0)) { target[o.id] = o; replaced.push(o); }
   }
   return replaced;
+}
+
+// Filter chips = available options plus any selected values that no longer exist (so they can be deselected).
+export const filterOptions = (available, selected) => [...available, ...(selected || []).filter((v) => !available.includes(v))];
+// Given charts in display order, return [chart, newOrder] pairs that make `order` strictly ascending
+// (only when two neighbours tie; otherwise nothing changes).
+export function distinctOrders(charts) {
+  if (!charts.some((c, i) => i && c.order === charts[i - 1].order)) return [];
+  const base = Math.min(...charts.map((c) => c.order || 0));
+  return charts.map((c, i) => [c, base + i]).filter(([c, o]) => c.order !== o);
 }
 
 // Chart editor helpers: toggle a value in a filter list; all distinct tags (sorted) across novels.

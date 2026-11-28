@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, rangeFor, chartName, periodLabel, BUILTIN_CHART, MEASURES, GROUPS, STARTER_CHARTS, seedStarters, liveCharts, effectiveDefault, nextOrder, mergeByUpdatedAt } from '../stats.js';
+import { aggregate, rangeFor, chartName, periodLabel, BUILTIN_CHART, MEASURES, GROUPS, STARTER_CHARTS, seedStarters, liveCharts, effectiveDefault, nextOrder, mergeByUpdatedAt, filterOptions, distinctOrders } from '../stats.js';
 import { novel, log } from './fixtures.mjs';
 const T = '2026-11-28'; // a Saturday
 const A = novel({ id: 'a', title: 'The Ninth Archive', author: 'K. Vale', source: 'Royal Road', status: 'reading', rating: 5, tags: ['Fantasy', 'Romance'], wpc: 2000 });
@@ -171,4 +171,17 @@ test('mergeByUpdatedAt tolerates missing kind', () => {
   const r = mergeByUpdatedAt(t, [{ id: 'x', updatedAt: 3 }, { id: 'y', updatedAt: 1 }, {}]);
   assert.deepEqual(r.map((o) => o.id), ['y']);
   assert.equal(t.x.updatedAt, 5);
+});
+test('mergeByUpdatedAt ignores null and non-array', () => {
+  assert.deepEqual(mergeByUpdatedAt({}, null), []);
+  assert.deepEqual(mergeByUpdatedAt({}, { a: 1 }), []);
+});
+test('filterOptions appends selected values that no longer exist', () => {
+  assert.deepEqual(filterOptions(['a', 'b'], ['b', 'Gone']), ['a', 'b', 'Gone']);
+  assert.deepEqual(filterOptions(['a'], undefined), ['a']);
+});
+test('distinctOrders renumbers only when neighbours tie', () => {
+  assert.deepEqual(distinctOrders([{ order: 1 }, { order: 2 }]), []);
+  const a = { id: 'a', order: 3 }, b = { id: 'b', order: 3 }, c = { id: 'c', order: 3 };
+  assert.deepEqual(distinctOrders([a, b, c]).map(([x, o]) => [x.id, o]), [['b', 4], ['c', 5]]);
 });
