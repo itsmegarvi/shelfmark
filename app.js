@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { essayFilterOptions, earliestReadYm, showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
+import { SOURCE_HINTS, detectSource, essayFilterOptions, earliestReadYm, showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -33,16 +33,6 @@ const VERSION = '1.7.0';
 const LS_KEY = 'shelfmark:v1';
 const FIREBASE_V = '10.12.2';
 const DEFAULT_SOURCES = ['AsuraNovels', 'WebNovel', 'LightWebNovelReads', 'NovelCodex', 'WuxiaWorld', 'AO3', 'Royal Road', 'ScribbleHub', 'Other'];
-const SOURCE_HINTS = [
-  [/asura/i, 'AsuraNovels'],
-  [/webnovel\.com/i, 'WebNovel'],
-  [/lightwebnovel|lightnovel|novelreads/i, 'LightWebNovelReads'],
-  [/archiveofourown|(^|\.)ao3\./i, 'AO3'],
-  [/novelcodex/i, 'NovelCodex'],
-  [/wuxiaworld/i, 'WuxiaWorld'],
-  [/royalroad/i, 'Royal Road'],
-  [/scribblehub/i, 'ScribbleHub'],
-];
 const STATUSES = [
   ['reading', 'Reading'], ['planned', 'Plan to read'], ['completed', 'Completed'],
   ['onhold', 'On hold'], ['dropped', 'Dropped'],
@@ -150,16 +140,6 @@ function deleteNovel(id) {
   if (!n) return;
   Object.values(state.logs).filter((l) => l.novelId === id && !l.deleted).forEach((l) => put('logs', { ...l, deleted: true }, { silent: true }));
   put('novels', { ...n, deleted: true });
-}
-function detectSource(url) {
-  if (!url) return null;
-  let host;
-  try { host = new URL(url).hostname.toLowerCase(); } catch { return null; }
-  const hit = SOURCE_HINTS.find(([re]) => re.test(host));
-  if (hit) return hit[1];
-  // Unknown site → name it after the domain, e.g. www.novelfire.net → "Novelfire"
-  const core = host.replace(/^(www|m|read)\./, '').split('.').slice(0, -1).join('.') || host;
-  return core.charAt(0).toUpperCase() + core.slice(1);
 }
 
 /* ---------------- UI: navigation ---------------- */

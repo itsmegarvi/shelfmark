@@ -158,3 +158,106 @@ export const historyRows = (logs, essays) => [
   ...essays.filter((e) => live(e) && e.status === 'read' && e.readDay)
     .map((e) => ({ kind: 'essay', day: e.readDay, sortKey: e.updatedAt || 0, id: e.id })),
 ].sort((a, b) => b.day.localeCompare(a.day) || b.sortKey - a.sortKey);
+
+// ---- Novel share routing ----
+
+export const SOURCE_HINTS = [
+  [/asura/i, 'AsuraNovels'],
+  [/webnovel\.com/i, 'WebNovel'],
+  [/lightwebnovel|lightnovel|novelreads/i, 'LightWebNovelReads'],
+  [/archiveofourown|(^|\.)ao3\./i, 'AO3'],
+  [/novelcodex/i, 'NovelCodex'],
+  [/wuxiaworld/i, 'WuxiaWorld'],
+  [/royalroad/i, 'Royal Road'],
+  [/scribblehub/i, 'ScribbleHub'],
+];
+
+export function detectSource(url, hints = SOURCE_HINTS) {
+  if (!url) return null;
+  let host;
+  try { host = new URL(url).hostname.toLowerCase(); } catch { return null; }
+  const hit = hints.find(([re]) => re.test(host));
+  if (hit) return hit[1];
+  // Unknown site → name it after the domain, e.g. www.novelfire.net → "Novelfire"
+  const core = host.replace(/^(www|m|read)\./, '').split('.').slice(0, -1).join('.') || host;
+  return core.charAt(0).toUpperCase() + core.slice(1);
+}
+
+const hostOf = (u) => normUrl(u).split(/[/?]/)[0];
+const pathSegs = (u) => { const k = normUrl(u).split('?')[0]; return k ? k.split('/').slice(1) : []; };
+const pathOf = (u) => { try { return new URL(String(u || '').trim()).pathname; } catch { return ''; } };
+
+// Chapter number from a share: title, then short text (sure), then URL slug (sure), then a /chapter/N segment (unsure).
+export const chapterFromShare = ({ title, text, url } = {}) => {
+  const word = /\b(?:chapter|chap|ch|episode|ep)\.?\s*#?\s*(\d{1,5})\b/i;
+  const t = word.exec(String(title || '')) || word.exec(String(text || '').slice(0, 200));
+  if (t) return { n: +t[1], sure: true };
+  const path = pathOf(url);
+  const slug = /(?<![a-z])(?:chapter|chap|ch|episode|ep)[-_](\d{1,5})(?:\b|[-_])/i.exec(path);
+  if (slug) return { n: +slug[1], sure: true };
+  const seg = /\/(?:chapter|chapters|c)\/(\d{1,5})(?:\/|$)/i.exec(path);
+  return seg ? { n: +seg[1], sure: false } : null;
+};
+
+const isPrefix = (p, k) => !!p && (k === p || k.startsWith(p + '/') || k.startsWith(p + '?'));
+
+// The live novel whose page URL (or remembered share key) is the longest path-boundary prefix of the URL.
+export const matchNovel = (url, novels) => {
+  const key = normUrl(url);
+  if (!key) return null;
+  let best = null;
+  let bestLen = 0;
+  for (const n of novels || []) {
+    if (!live(n)) continue;
+    for (const p of [normUrl(n.url), ...(n.shareKeys || [])]) {
+      if (isPrefix(p, key) && p.length > bestLen) { best = n; bestLen = p.length; }
+    }
+  }
+  return best;
+};
+
+// Is this a web-novel site: a known host, a source the user tracks, or the host of a live novel?
+export const novelSite = (url, { novels = [], sources = [], hints = SOURCE_HINTS } = {}) => {
+  const host = hostOf(url);
+  if (!host) return false;
+  if (hints.some(([re]) => re.test(host))) return true;
+  if (sources.includes(detectSource(url, hints))) return true;
+  return novels.some((n) => live(n) && hostOf(n.url) === host);
+};
+
+const CHAPTERISH = /^(chapter|chapters|chap|ch|c|episode|ep)([-_]?\d+)?$/i;
+
+// Novel-level key to remember for a chapter URL: the segments before the chapter part (null if none remain).
+export const shareKeyFor = (url) => {
+  const segs = pathSegs(url);
+  let i = segs.findIndex((s) => CHAPTERISH.test(s) || /^chapter-/i.test(s));
+  if (i < 0) i = segs.length - 1;
+  return i < 1 ? null : hostOf(url) + '/' + segs.slice(0, i).join('/');
+};
+
+const STATUS_ORDER = ['reading', 'planned', 'onhold', 'completed', 'dropped'];
+const statusRank = (n) => { const i = STATUS_ORDER.indexOf(n.status); return i < 0 ? STATUS_ORDER.length : i; };
+const byRecent = (a, b) => statusRank(a) - statusRank(b) || (b.lastReadAt || 0) - (a.lastReadAt || 0);
+
+// What a share means for the library: a pure decision; the DOM flow just executes it.
+// log | ahead | confirm | landing | pick | essay
+export const planNovelShare = (share, { novels = [], sources = [], hints = SOURCE_HINTS } = {}) => {
+  const novel = matchNovel(share.url, novels);
+  if (novel) {
+    const ch = chapterFromShare(share);
+    const read = novel.chaptersRead || 0;
+    if (!ch) return normUrl(share.url) === normUrl(novel.url)
+      ? { action: 'landing', novelId: novel.id }
+      : { action: 'confirm', novelId: novel.id, n: null };
+    const within = ch.n <= read + 50 && (!novel.totalChapters || ch.n <= novel.totalChapters);
+    if (ch.sure && ch.n <= read) return { action: 'ahead', novelId: novel.id, n: ch.n };
+    if (ch.sure && within) return { action: 'log', novelId: novel.id, n: ch.n };
+    return { action: 'confirm', novelId: novel.id, n: ch.n };
+  }
+  if (!novelSite(share.url, { novels, sources, hints })) return { action: 'essay' };
+  const source = detectSource(share.url, hints);
+  const liveNovels = novels.filter(live);
+  let cands = liveNovels.filter((n) => n.source === source);
+  if (!cands.length) cands = liveNovels.filter((n) => n.status === 'reading');
+  return { action: 'pick', source, candidates: cands.sort(byRecent).map((n) => n.id) };
+};
