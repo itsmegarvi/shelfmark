@@ -19,9 +19,9 @@ Both use the same steps for Firebase and Cloudflare. The only differences are wh
 
 **Setting it up with an AI assistant?** Point it at [`AGENTS.md`](AGENTS.md). That file has step-by-step instructions it can follow, and lists the steps you have to do yourself, such as signing in.
 
-## What it does (v1.7.0)
+## What it does (v1.8.0)
 - **Library:** novels with a cover, source, status, rating, tags and notes. Search, sort, and filter by status or source.
-- **Logging:** tap **+1** after a chapter. Tap **▾** next to it to log 2, 3, 5, 10, 15, 20, 25 or 50 at once, or **Custom / up to chapter… / other date** for anything else. Every log can be undone from the toast.
+- **Logging:** tap **+1** after a chapter. Tap **▾** next to it to log 2, 3, 5, 10, 15, 20, 25 or 50 at once, or **Custom / up to chapter… / other date** for anything else. Every log can be undone from the toast. Reading in the browser? Share the chapter to Shelfmark and it logs that you're on that chapter (needs the Chrome install described under Essays).
 - **Word estimates:** chapters × average words per chapter. AO3 uses the exact total word count.
 - **Recap:** chapters, words, reading days, streaks, top novels and sources for any period (week, month, year, all time, or custom).
 - **Streak:** a card on Library shows this week and a nudge if you haven't read today. Tap it for a month calendar with your best streak.
@@ -140,6 +140,7 @@ Every device then goes straight to **Sign in with Google**. Don't do this on the
   3. Commit any small change, such as editing `.nojekyll`, to trigger a fresh deploy.
 
 ## Changelog
+- **1.8.0:** share a web-novel chapter page from Chrome and Shelfmark logs your progress on the matching novel, with a "Which novel is this?" picker that remembers links.
 - **1.7.0:** an **Essays** side in Library with highlights and favourites, saving from Chrome's share menu, a **Novels · Essays · All** switch on Recap and Charts, and essays count toward your streak.
 - **1.6.0:** a reading streak card with a month calendar on Library, and a **Charts** tab with saved, customizable charts.
 - **1.5.1:** the setup link also carries the Worker URL (`&fetcher=`). Added the hosted-vs-fork guide and `AGENTS.md`.

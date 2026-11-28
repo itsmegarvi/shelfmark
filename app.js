@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { essayFilterOptions, earliestReadYm, showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
+import { SOURCE_HINTS, allNovelIds, planNovelShare, planForNovel, chapterFromShare, shareKeyFor, detectSource, essayFilterOptions, earliestReadYm, showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -29,20 +29,10 @@ function loadConfig() {
 }
 const firebaseConfig = loadConfig();
 
-const VERSION = '1.7.0';
+const VERSION = '1.8.0';
 const LS_KEY = 'shelfmark:v1';
 const FIREBASE_V = '10.12.2';
 const DEFAULT_SOURCES = ['AsuraNovels', 'WebNovel', 'LightWebNovelReads', 'NovelCodex', 'WuxiaWorld', 'AO3', 'Royal Road', 'ScribbleHub', 'Other'];
-const SOURCE_HINTS = [
-  [/asura/i, 'AsuraNovels'],
-  [/webnovel\.com/i, 'WebNovel'],
-  [/lightwebnovel|lightnovel|novelreads/i, 'LightWebNovelReads'],
-  [/archiveofourown|(^|\.)ao3\./i, 'AO3'],
-  [/novelcodex/i, 'NovelCodex'],
-  [/wuxiaworld/i, 'WuxiaWorld'],
-  [/royalroad/i, 'Royal Road'],
-  [/scribblehub/i, 'ScribbleHub'],
-];
 const STATUSES = [
   ['reading', 'Reading'], ['planned', 'Plan to read'], ['completed', 'Completed'],
   ['onhold', 'On hold'], ['dropped', 'Dropped'],
@@ -135,7 +125,7 @@ function logChapters(novelId, delta, day = dayStr(), { backfill = false } = {}) 
 function undoLog(res) {
   if (!res) return;
   put('logs', { ...state.logs[res.log.id], deleted: true }, { silent: true });
-  put('novels', { ...state.novels[res.before.id], chaptersRead: res.before.chaptersRead, status: res.before.status, finishedAt: res.before.finishedAt ?? null, lastReadAt: res.before.lastReadAt ?? null });
+  put('novels', { ...state.novels[res.before.id], chaptersRead: res.before.chaptersRead, status: res.before.status, finishedAt: res.before.finishedAt ?? null, startedAt: res.before.startedAt ?? null, lastReadAt: res.before.lastReadAt ?? null });
 }
 function deleteLog(id) {
   const l = state.logs[id];
@@ -150,16 +140,6 @@ function deleteNovel(id) {
   if (!n) return;
   Object.values(state.logs).filter((l) => l.novelId === id && !l.deleted).forEach((l) => put('logs', { ...l, deleted: true }, { silent: true }));
   put('novels', { ...n, deleted: true });
-}
-function detectSource(url) {
-  if (!url) return null;
-  let host;
-  try { host = new URL(url).hostname.toLowerCase(); } catch { return null; }
-  const hit = SOURCE_HINTS.find(([re]) => re.test(host));
-  if (hit) return hit[1];
-  // Unknown site → name it after the domain, e.g. www.novelfire.net → "Novelfire"
-  const core = host.replace(/^(www|m|read)\./, '').split('.').slice(0, -1).join('.') || host;
-  return core.charAt(0).toUpperCase() + core.slice(1);
 }
 
 /* ---------------- UI: navigation ---------------- */
@@ -181,13 +161,14 @@ document.addEventListener('click', (e) => {
 $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
 
 let toastTimer;
-function toast(msg, action) {
+function toast(msg, actions) {
+  const list = (Array.isArray(actions) ? actions : actions ? [actions] : []).filter(Boolean);
   const t = $('#toast');
   t.innerHTML = `<span>${esc(msg)}</span>`;
-  if (action) {
+  for (const action of list) {
     const b = document.createElement('button');
     b.textContent = action.label;
-    b.onclick = () => { action.fn(); t.classList.remove('show'); hideToastLayer(t); };
+    b.onclick = () => { t.classList.remove('show'); hideToastLayer(t); action.fn(); };
     t.appendChild(b);
   }
   t.classList.add('show');
@@ -201,7 +182,7 @@ function toast(msg, action) {
     t.showPopover();
   } catch { /* no popover support */ }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.classList.remove('show'); hideToastLayer(t); }, action ? 5000 : 2600);
+  toastTimer = setTimeout(() => { t.classList.remove('show'); hideToastLayer(t); }, list.length ? 5000 : 2600);
 }
 function hideToastLayer(t) {
   try { if (t.matches(':popover-open')) t.hidePopover(); } catch { /* no popover support */ }
@@ -669,6 +650,7 @@ function openNovel(id) {
   showCover();
   updateFetchBtn();
   updateNovelHints();
+  updateShareKeysRow();
   nd.showModal();
   if (!n) nf_.url.focus();
 }
@@ -1104,10 +1086,48 @@ async function runShare(q) {
   const share = parseShare({ title: q.get('title'), text: q.get('text'), url: q.get('url') });
   history.replaceState(null, '', './'); // a reload must never re-import
   if (share.kind === 'none') return toast('Nothing to save from that share');
+  // Signed-in users may have this page on another device: let the first sync land (max 4 s) before deciding.
+  await Promise.race([syncReady, new Promise((r) => setTimeout(r, 4000))]);
+  // No settings writes anywhere in here: this runs at boot, and a fresh settings.updatedAt would beat newer cloud settings.
+  const plan = share.url
+    ? planNovelShare(share, { novels: Object.values(state.novels || {}).filter((n) => !n.deleted), sources: state.settings.sources })
+    : { action: 'essay' };
+  handleNovelPlan(share, plan);
+}
+// Executes a share plan; the picker re-enters here with a plan for the chosen novel.
+function handleNovelPlan(share, plan, { revert } = {}) {
+  const novel = plan.novelId ? state.novels[plan.novelId] : null;
+  if (plan.action === 'log' && novel) {
+    setLibSide('novels', { stamp: false });
+    const res = logChapters(novel.id, plan.n - (novel.chaptersRead || 0));
+    toast(`Now on chapter ${plan.n} · ${novel.title}`, [
+      { label: 'Undo', fn: () => { undoLog(res); revert?.(); } },
+      { label: 'Save as essay instead', fn: () => { undoLog(res); revert?.(); saveShareAsEssaySafe(share); } },
+    ]);
+  } else if (plan.action === 'ahead' && novel) {
+    setLibSide('novels', { stamp: false });
+    toast(`Already at chapter ${novel.chaptersRead || 0} · ${novel.title}`, { label: 'Open', fn: () => openLog(novel.id) });
+  } else if (plan.action === 'confirm' && novel) {
+    setLibSide('novels', { stamp: false });
+    openLog(novel.id);
+    const read = novel.chaptersRead || 0;
+    lf.upTo.value = plan.n != null && plan.n > read ? plan.n : read + 1; // never lowers progress
+    lf.upTo.dispatchEvent(new Event('input', { bubbles: true }));
+  } else if (plan.action === 'landing' && novel) {
+    setLibSide('novels', { stamp: false });
+    toast(`${novel.title} is already in your library`, { label: 'Log reading', fn: () => openLog(novel.id) });
+  } else {
+    if (plan.action === 'pick') openNovelPicker(share, plan);
+    else saveShareAsEssay(share);
+  }
+}
+// For buttons: a throw must toast, not vanish into an unhandled rejection.
+function saveShareAsEssaySafe(share) {
+  try { saveShareAsEssay(share); } catch (err) { console.error('share failed', err); toast("Couldn't save the shared item"); }
+}
+function saveShareAsEssay(share) {
   // No settings stamp: this runs at boot, before the first sync. A saved essay already hides the intro card.
   setLibSide('essays', { stamp: false });
-  // Signed-in users may have this page on another device: let the first sync land (max 4 s) before the duplicate check.
-  await Promise.race([syncReady, new Promise((r) => setTimeout(r, 4000))]);
   const plan = planShare(share, liveEssays());
   if (plan.action === 'open') {
     openEssay(plan.essayId);
@@ -1774,9 +1794,84 @@ if (!novels().some((n) => n.status === 'reading')) lib.status = 'all';
 seedStarters(state.charts, state.settings) && persist();
 renderAccount();
 render();
+/* ---------------- Which novel is this? ---------------- */
+const pd = $('#pickNovelDialog');
+let pickShare = null, pickPlan = null, pickChose = false;
+function renderPickList(ids) {
+  const rows = ids.map((id) => state.novels[id]).filter((n) => n && !n.deleted);
+  $('#pickNovelList').innerHTML = rows.map((n) =>
+    `<button type="button" data-novel="${esc(n.id)}"><span class="pick-title">${esc(n.title)}</span><span class="pick-meta">${esc(n.source || '')} · Ch ${esc(n.chaptersRead || 0)}</span></button>`).join('');
+  return rows.length;
+}
+function openNovelPicker(share, plan) {
+  pickShare = share; pickPlan = plan; pickChose = false;
+  const shown = renderPickList(plan.candidates);
+  $('#pickNovelEmpty').textContent = `No ${plan.source || 'matching'} novels yet`;
+  $('#pickNovelEmpty').hidden = shown > 0;
+  const total = allNovelIds(Object.values(state.novels || {})).length;
+  $('#pickShowAll').hidden = total <= shown;
+  setLibSide('novels', { stamp: false });
+  pd.showModal();
+}
+function pickDone() { pickChose = true; pd.close(); }
+$('#pickShowAll').addEventListener('click', () => {
+  const shown = renderPickList(allNovelIds(Object.values(state.novels || {})));
+  $('#pickNovelEmpty').hidden = shown > 0;
+  $('#pickShowAll').hidden = true;
+});
+$('#pickNovelList').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-novel]');
+  const novel = b && state.novels[b.dataset.novel];
+  if (!novel) return;
+  const share = pickShare;
+  // Remember only real chapter links: a non-chapter URL's key can be too broad (site.com/novel).
+  const k = chapterFromShare(share) ? shareKeyFor(share.url) : null;
+  const prevKeys = novel.shareKeys;
+  const chosen = k ? { ...novel, shareKeys: [...(novel.shareKeys || []).filter((x) => x !== k), k].slice(-5) } : novel;
+  if (k) put('novels', chosen);
+  pickDone();
+  // Undo / "Save as essay instead" on the log toast must also forget the key this pick just added.
+  const revert = k ? () => { const cur = state.novels[novel.id]; if (cur) put('novels', { ...cur, shareKeys: prevKeys || [] }); } : null;
+  handleNovelPlan(share, planForNovel(share, chosen), { revert });
+});
+$('#pickAddNew').addEventListener('click', () => {
+  const share = pickShare;
+  pickDone();
+  openNovel(null);
+  nf_.url.value = share.url || '';
+  nf_.url.dispatchEvent(new Event('input', { bubbles: true }));
+  nf_.title.value = share.title || '';
+});
+$('#pickEssay').addEventListener('click', () => { const share = pickShare; pickDone(); saveShareAsEssaySafe(share); });
+pd.addEventListener('close', () => {
+  if (pickChose || !pickShare) return;
+  const share = pickShare;
+  toast('Share discarded', { label: 'Save as essay', fn: () => saveShareAsEssaySafe(share) });
+});
+
+
 initFirebase();
 handleShare();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+
+// Novel sheet: remembered share links
+$('#forgetShareKeys').addEventListener('click', () => {
+  const n = state.novels[nf_.id.value];
+  if (!n || !(n.shareKeys || []).length) return;
+  const prev = n.shareKeys;
+  put('novels', { ...n, shareKeys: [] });
+  updateShareKeysRow();
+  toast('Forgot share links', { label: 'Undo', fn: () => {
+    const cur = state.novels[n.id];
+    if (cur) put('novels', { ...cur, shareKeys: prev });
+    if (nf_.id.value === n.id && nd.open) updateShareKeysRow();
+  } });
+});
+function updateShareKeysRow() {
+  const keys = state.novels[nf_.id.value]?.shareKeys || [];
+  $('#shareKeysRow').classList.toggle('hidden', !keys.length);
+  $('#shareKeysText').textContent = `Remembered share links: ${keys.length} ·`;
 }
