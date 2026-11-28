@@ -316,4 +316,4 @@ dialog form { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
 .chart-menu button { display: block; width: 100%; text-align: left; padding: 10px; border-radius: 9px; font-size: 14px; font-weight: 600; }
 .chart-menu button:hover { background: var(--surface-2); }
 .chart-menu button:disabled { opacity: .35; }
-.chart-menu button.danger-item { color: var(--danger, #c0392b); }
+.chart-menu button.danger-item { color: var(--danger); }

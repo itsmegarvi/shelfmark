@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, rangeFor, chartName, BUILTIN_CHART, MEASURES, GROUPS, STARTER_CHARTS, seedStarters, liveCharts, effectiveDefault, nextOrder, mergeByUpdatedAt } from '../stats.js';
+import { aggregate, rangeFor, chartName, periodLabel, BUILTIN_CHART, MEASURES, GROUPS, STARTER_CHARTS, seedStarters, liveCharts, effectiveDefault, nextOrder, mergeByUpdatedAt } from '../stats.js';
 import { novel, log } from './fixtures.mjs';
 const T = '2026-11-28'; // a Saturday
 const A = novel({ id: 'a', title: 'The Ninth Archive', author: 'K. Vale', source: 'Royal Road', status: 'reading', rating: 5, tags: ['Fantasy', 'Romance'], wpc: 2000 });
@@ -94,6 +94,11 @@ test('rangeFor every period', () => {
   assert.deepEqual(r('all', null), [T, T]);
   assert.deepEqual(rangeFor({ ...BUILTIN_CHART, period: 'custom', from: '2026-11-01', to: '2026-11-10' }, T, null), ['2026-11-01', '2026-11-10']);
   assert.deepEqual(rangeFor({ ...BUILTIN_CHART, period: 'custom' }, T, null), ['2026-11-22', T]);
+});
+test('periodLabel', () => {
+  assert.equal(periodLabel({ ...BUILTIN_CHART, period: 'year' }), 'This year');
+  const d = (n) => new Date(2026, 10, n).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  assert.equal(periodLabel({ ...BUILTIN_CHART, period: 'custom', from: '2026-11-01', to: '2026-11-10' }), `${d(1)} – ${d(10)}`);
 });
 test('chartName', () => {
   assert.equal(chartName(BUILTIN_CHART), 'Chapters by novel · This month');

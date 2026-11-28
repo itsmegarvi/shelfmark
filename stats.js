@@ -114,15 +114,18 @@ export function rangeFor(spec, today, firstDay) {
   }
 }
 
-export function chartName(spec, today = dayStr()) {
-  const label = (list, k) => list.find(([id]) => id === k)?.[1] ?? k;
-  let when = label(PERIODS, spec.period);
+export function periodLabel(spec, today = dayStr()) {
   if (spec.period === 'custom') {
     const [from, to] = rangeFor(spec, today, null);
     const f = (s) => parseDay(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
-    when = `${f(from)} – ${f(to)}`;
+    return `${f(from)} – ${f(to)}`;
   }
-  return `${label(MEASURES, spec.measure)} by ${label(GROUPS, spec.groupBy).toLowerCase()} · ${when}`;
+  return PERIODS.find(([id]) => id === spec.period)?.[1] ?? spec.period;
+}
+
+export function chartName(spec, today = dayStr()) {
+  const label = (list, k) => list.find(([id]) => id === k)?.[1] ?? k;
+  return `${label(MEASURES, spec.measure)} by ${label(GROUPS, spec.groupBy).toLowerCase()} · ${periodLabel(spec, today)}`;
 }
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];

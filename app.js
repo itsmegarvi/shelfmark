@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt } from './stats.js';
+import { aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
 const CFG_KEY = 'shelfmark:fbconfig';
@@ -368,7 +368,6 @@ const openChartEditor = (chart) => toast('Customize arrives in the next step');
 // Default after a delete: what effectiveDefault's fallback would pick from the remaining live charts.
 const defaultIdAfterDelete = () => liveCharts(state.charts)[0]?.id ?? null;
 const chartTitle = (c) => c.name || chartName(c);
-const periodLabel = (c) => (PERIODS.find(([k]) => k === c.period) || [])[1] || '';
 function topChart() {
   const t = chartTopId && state.charts[chartTopId];
   return t && !t.deleted ? t : effectiveDefault(state.charts, state.settings);
@@ -379,12 +378,12 @@ function renderCharts() {
   const top = topChart(), isDef = top.id === effectiveDefault(state.charts, state.settings).id;
   const colors = chartColors(), ctx = chartCtx();
   const title = (isDef ? '★ ' : '') + chartTitle(top);
-  const sub = top.nameEdited ? `<div class="sub muted">${esc(periodLabel(top))}</div>` : '<div class="sub"></div>';
+  const sub = top.nameEdited ? `<div class="sub muted">${esc(periodLabel(top, ctx.today))}</div>` : '<div class="sub"></div>';
   $('#chartTop').innerHTML = `<div class="card chart-top">
     <h3 title="${esc(title)}">${esc(title)}</h3>${sub}
     ${chartHtml(top, aggregate(top, ctx), colors)}
     <div class="actions">
-      ${top.id ? '<button class="ghost" data-cedit>Customize</button>' : ''}
+      <button class="ghost" data-cedit>Customize</button>
       <button class="ghost more" data-cmenu="top" aria-label="Chart menu" aria-haspopup="menu">⋯</button>
     </div></div>`;
   $('#chartGrid').innerHTML = gridCharts(top).map((c) => `<div class="chart-mini" data-cshow="${esc(c.id)}">
