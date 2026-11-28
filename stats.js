@@ -1,4 +1,5 @@
 /* Pure helpers and stats maths — no DOM, no localStorage. */
+import { essayReads } from './essays.js'; // essays.js must not import stats.js (that would be a cycle)
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const pad = (n) => String(n).padStart(2, '0');
 export const dayStr = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -63,25 +64,34 @@ export function weekStrip(perDay, today) {
   });
 }
 
-export function streakNudge({ current, readToday, chaptersToday }) {
-  if (readToday) return { text: `✓ Read today · ${chaptersToday} chapter${chaptersToday === 1 ? '' : 's'}`, tone: 'good' };
-  return { text: current ? `Read 1 chapter today to make it ${current + 1}` : 'Read a chapter to start a streak', tone: 'accent' };
+export function streakNudge({ current, readToday, chaptersToday, essaysToday = 0, hasEssays = true }) {
+  if (readToday) {
+    const parts = [];
+    if (chaptersToday > 0) parts.push(`${chaptersToday} chapter${chaptersToday === 1 ? '' : 's'}`);
+    if (essaysToday > 0) parts.push(`${essaysToday} essay${essaysToday === 1 ? '' : 's'}`);
+    return { text: ['✓ Read today', ...parts].join(' · '), tone: 'good' };
+  }
+  // A user who never saved an essay sees the v1.6.0 copy.
+  if (!hasEssays) return { text: current ? `Read 1 chapter today to make it ${current + 1}` : 'Read a chapter to start a streak', tone: 'accent' };
+  return { text: current ? `Read a chapter or an essay today to make it ${current + 1}` : 'Read something to start a streak', tone: 'accent' };
 }
 
 // Month grid for the streak sheet. Monday-first; `lead` blanks precede the 1st.
-export function monthCalendar(perDay, ym, today, minYm) {
+// `rich` is perDayReading's { [day]: { chapters, essays, words } }.
+export function monthCalendar(rich, ym, today, minYm) {
   const [y, m] = ym.split('-').map(Number);
   const first = `${ym}-01`;
   const lead = (parseDay(first).getDay() + 6) % 7;
   const count = new Date(y, m, 0).getDate();
-  const chapters = (d) => perDay[d] || 0;
-  const max = Math.max(0, ...Array.from({ length: count }, (_, i) => chapters(`${ym}-${pad(i + 1)}`)));
-  let net = 0, daysRead = 0;
+  const at = (d) => rich[d] || { chapters: 0, essays: 0, words: 0 };
+  const isRead = (v) => v.chapters > 0 || v.essays > 0;
+  const max = Math.max(0, ...Array.from({ length: count }, (_, i) => at(`${ym}-${pad(i + 1)}`).words));
+  let monthWords = 0, daysRead = 0;
   const cells = Array.from({ length: count }, (_, i) => {
-    const day = i + 1, d = `${ym}-${pad(day)}`, ch = chapters(d);
-    net += ch;
-    if (ch > 0) daysRead++;
-    return { day, d, chapters: ch, level: ch <= 0 ? 0 : ch >= max / 2 ? 2 : 1, isToday: d === today, isFuture: d > today };
+    const day = i + 1, d = `${ym}-${pad(day)}`, v = at(d), read = isRead(v);
+    monthWords += v.words;
+    if (read) daysRead++;
+    return { day, d, chapters: v.chapters, essays: v.essays, words: v.words, level: !read ? 0 : max > 0 && v.words >= max / 2 ? 2 : 1, isToday: d === today, isFuture: d > today };
   });
   const todayYm = today.slice(0, 7);
   const elapsed = ym === todayYm ? Number(today.slice(8)) : count;
@@ -89,7 +99,7 @@ export function monthCalendar(perDay, ym, today, minYm) {
   return {
     ym, lead, cells, daysRead,
     label: parseDay(first).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
-    chPerDay: Math.round((Math.max(0, net) / elapsed) * 10) / 10,
+    wordsPerDay: Math.round(Math.max(0, monthWords) / elapsed),
     prevYm: minYm && ym > minYm ? shift(-1) : null,
     nextYm: ym < todayYm ? shift(1) : null,
   };
@@ -97,7 +107,7 @@ export function monthCalendar(perDay, ym, today, minYm) {
 
 /* ---------------- Charts: aggregation ---------------- */
 export const MEASURES = [['chapters', 'Chapters'], ['words', 'Words'], ['time', 'Reading time'], ['novels', 'Novels']];
-export const GROUPS = [['novel', 'Novel'], ['source', 'Source'], ['tag', 'Tag'], ['status', 'Status'], ['author', 'Author'], ['rating', 'Rating'], ['month', 'Month'], ['weekday', 'Weekday']];
+export const GROUPS = [['novel', 'Novel'], ['source', 'Source'], ['tag', 'Tag'], ['status', 'Status'], ['author', 'Author'], ['rating', 'Rating'], ['month', 'Month'], ['weekday', 'Weekday'], ['type', 'Type']];
 export const BUILTIN_CHART = { id: null, name: '', nameEdited: false, measure: 'chapters', groupBy: 'novel', period: 'month', from: null, to: null, filters: { status: [], source: [], tag: [] }, type: 'bar' };
 
 // False for charts this version can't draw (values written by a newer version): callers refuse to render or edit them.
@@ -129,9 +139,11 @@ export function periodLabel(spec, today = dayStr()) {
   return PERIODS.find(([id]) => id === spec.period)?.[1] ?? spec.period;
 }
 
-export function chartName(spec, today = dayStr()) {
+export function chartName(spec, today = dayStr(), { titles = false } = {}) {
   const label = (list, k) => list.find(([id]) => id === k)?.[1] ?? k;
-  return `${label(MEASURES, spec.measure)} by ${label(GROUPS, spec.groupBy).toLowerCase()} · ${periodLabel(spec, today)}`;
+  const measureLabel = titles && spec.measure === 'novels' ? 'Titles' : label(MEASURES, spec.measure);
+  const groupLabel = titles && spec.groupBy === 'novel' ? 'title' : label(GROUPS, spec.groupBy).toLowerCase();
+  return `${measureLabel} by ${groupLabel} · ${periodLabel(spec, today)}`;
 }
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -155,6 +167,7 @@ function passesFilters(n, f) {
 // The groups ({ key, label }) one log falls into.
 function groupsOf(spec, n, l, statusLabel) {
   switch (spec.groupBy) {
+    case 'type': return [n.isEssay ? { key: 'essays', label: 'Essays' } : { key: 'novels', label: 'Novels' }];
     case 'novel': return [{ key: n.id, label: n.title }];
     case 'source': { const s = n.source || 'Other'; return [{ key: s, label: s }]; }
     case 'tag': {
@@ -162,7 +175,7 @@ function groupsOf(spec, n, l, statusLabel) {
       const tags = (n.tags || []).filter((t) => !sel.length || sel.includes(t));
       return (tags.length ? tags : ['Untagged']).map((t) => ({ key: t, label: t }));
     }
-    case 'status': return [{ key: n.status || 'unknown', label: statusLabel?.[n.status] || n.status || 'Unknown' }];
+    case 'status': return [{ key: n.status || 'unknown', label: n.isEssay ? 'Essay' : statusLabel?.[n.status] || n.status || 'Unknown' }];
     case 'author': { const a = n.author || 'Unknown'; return [{ key: a, label: a }]; }
     case 'rating': { const r = n.rating || 0; return [{ key: r, label: r ? '★'.repeat(r) : 'Unrated' }]; }
     case 'month': return [{ key: l.day.slice(0, 7) }];
@@ -171,10 +184,11 @@ function groupsOf(spec, n, l, statusLabel) {
   }
 }
 
+// perNovel: id -> { ch, wpc, words } (essays carry fixed `words`, no chapters, and count as a title once read).
 function measure(m, perNovel) {
   const ids = Object.keys(perNovel);
-  if (m === 'novels') return ids.filter((id) => perNovel[id].ch > 0).length;
-  const words = ids.reduce((s, id) => s + perNovel[id].ch * perNovel[id].wpc, 0);
+  if (m === 'novels') return ids.filter((id) => perNovel[id].ch > 0 || perNovel[id].essay).length;
+  const words = ids.reduce((s, id) => s + perNovel[id].ch * perNovel[id].wpc + (perNovel[id].words || 0), 0);
   if (m === 'words') return words;
   if (m === 'time') return words / 250 / 60;
   return ids.reduce((s, id) => s + perNovel[id].ch, 0);
@@ -202,17 +216,34 @@ function fold(list, cap) {
   return [...list.slice(0, cap), { key: '__more', label: `${rest.length} more`, value: rest.reduce((s, g) => s + g.value, 0) }];
 }
 
-// ctx = { novels, logs, defaultWpc, today, statusLabel }. Returns [{ key, label, value }].
+// Read essays shaped like a novel (plus isEssay) so grouping and filtering treat them uniformly.
+const essayItem = (e) => ({ id: e.id, title: e.title, author: e.author, source: e.site, tags: e.tags, status: 'essay', rating: 0, isEssay: true });
+
+// ctx = { novels, logs, defaultWpc, today, statusLabel, scope?: 'novels' | 'essays' | 'all', essays? }. Returns [{ key, label, value }].
 export function aggregate(spec, ctx) {
+  const scope = ctx.scope || 'novels';
+  const reads = scope === 'novels' || spec.measure === 'chapters' ? [] : essayReads(ctx.essays || []); // essays have no chapters
+  const logs = scope === 'essays' ? [] : ctx.logs;
   const byId = Object.fromEntries(ctx.novels.map((n) => [n.id, n]));
-  const [from, to] = rangeFor(spec, ctx.today, firstLogDay(ctx.logs));
-  const groups = new Map(); // key -> { label, perNovel: { id: { ch, wpc } } }
-  for (const l of selectLogs(spec, ctx.logs, from, to)) {
+  const essayById = Object.fromEntries((ctx.essays || []).map((e) => [e.id, essayItem(e)]));
+  const firstDay = [firstLogDay(logs), ...reads.map((r) => r.day)].filter(Boolean).sort()[0] ?? null;
+  const [from, to] = rangeFor(spec, ctx.today, firstDay);
+  const groups = new Map(); // key -> { label, perNovel: { id: { ch, wpc, words?, essay? } } }
+  const slot = (g, id, init) => g.perNovel[id] ||= init;
+  for (const l of selectLogs(spec, logs, from, to)) {
     const n = byId[l.novelId];
     if (!n || !passesFilters(n, spec.filters)) continue;
     for (const { key, label } of groupsOf(spec, n, l, ctx.statusLabel)) {
       const g = groups.get(key) || groups.set(key, { label, perNovel: {} }).get(key);
-      (g.perNovel[n.id] ||= { ch: 0, wpc: n.wpc || ctx.defaultWpc }).ch += l.chapters;
+      slot(g, n.id, { ch: 0, wpc: n.wpc || ctx.defaultWpc }).ch += l.chapters;
+    }
+  }
+  for (const r of reads) {
+    const e = essayById[r.essayId];
+    if (r.day < from || r.day > to || !passesFilters(e, spec.filters)) continue;
+    for (const { key, label } of groupsOf(spec, e, { day: r.day }, ctx.statusLabel)) {
+      const g = groups.get(key) || groups.set(key, { label, perNovel: {} }).get(key);
+      slot(g, `essay:${e.id}`, { ch: 0, wpc: 0, words: 0, essay: true }).words += r.words;
     }
   }
   const valueOf = (key) => measure(spec.measure, groups.get(key)?.perNovel || {});
@@ -290,11 +321,11 @@ export function pieSvg(groups, colors, fmt, { mini = false, footnote = '' } = {}
   return `${svg}<ul class="pie-legend">${legend}</ul>${footnote ? `<p class="hint">${esc(footnote)}</p>` : ''}`;
 }
 
-const TAG_FOOTNOTE = 'Novels with several tags count once per tag.';
-export function chartHtml(spec, groups, colors, { mini = false } = {}) {
+const TAG_FOOTNOTE = (titles) => `${titles ? 'Titles' : 'Novels'} with several tags count once per tag.`;
+export function chartHtml(spec, groups, colors, { mini = false, titles = false } = {}) {
   if (!groups.some((g) => g.value > 0)) return mini ? '<div class="muted chart-empty">No data</div>' : '<div class="empty chart-empty">Nothing logged for this chart yet</div>';
   const fmt = (v) => formatValue(spec.measure, v);
-  if (spec.type === 'pie' && spec.groupBy !== 'month') return pieSvg(groups, colors, fmt, { mini, footnote: spec.groupBy === 'tag' ? TAG_FOOTNOTE : '' });
+  if (spec.type === 'pie' && spec.groupBy !== 'month') return pieSvg(groups, colors, fmt, { mini, footnote: spec.groupBy === 'tag' ? TAG_FOOTNOTE(titles) : '' });
   if (spec.groupBy === 'month' || spec.groupBy === 'weekday') return columnsSvg(groups, fmt, { mini });
   return hbars(groups.map((g) => [g.label, g.value]), fmt, { mini });
 }

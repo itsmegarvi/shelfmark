@@ -26,6 +26,15 @@
   <main>
     <!-- LIBRARY -->
     <section id="view-library" class="view active">
+      <div id="libSwitch" class="lib-switch" role="group" aria-label="Library">
+        <button type="button" data-side="novels" aria-pressed="true">Novels</button>
+        <button type="button" data-side="essays" aria-pressed="false">Essays</button>
+      </div>
+      <div id="essaysIntro" class="essays-intro hidden" role="region" aria-label="New: essays and blogs">
+        <b>New: essays &amp; blogs</b>
+        <p>Save articles you read, keep your favourite passages, and see all your reading in Recap.</p>
+        <div class="actions"><button type="button" class="primary small" data-intro="try">Try it</button><button type="button" class="ghost small" data-intro="dismiss">Not now</button></div>
+      </div>
       <button id="streakCard" class="streak-card hidden" type="button"></button>
       <div class="lib-tools">
         <input id="search" type="search" placeholder="Search title, author, tag…" autocomplete="off">
@@ -36,17 +45,35 @@
           <option value="rating">Rating</option>
         </select>
       </div>
-      <div id="statusChips" class="chips"></div>
-      <div id="sourceChips" class="chips subtle"></div>
-      <ul id="novelList" class="novel-list"></ul>
-      <div id="emptyLib" class="empty hidden">
-        <p>Your shelf is empty.</p>
-        <button class="primary" data-action="add">Add your first novel</button>
+      <div id="novelsPane">
+        <div id="statusChips" class="chips"></div>
+        <div id="sourceChips" class="chips subtle"></div>
+        <ul id="novelList" class="novel-list"></ul>
+        <div id="emptyLib" class="empty hidden">
+          <p>Your shelf is empty.</p>
+          <button class="primary" data-action="add">Add your first novel</button>
+        </div>
+      </div>
+      <div id="essaysPane" hidden>
+        <div id="essayChips" class="chips"></div>
+        <ul id="essayList" class="novel-list"></ul>
+        <ul id="highlightList" class="novel-list" hidden></ul>
+        <div id="essayEmpty" class="empty essay-empty" hidden>
+          <p>Tap <b>+</b> and paste a link. Shelfmark fills in the title and length if Auto-fetch is set up.</p>
+          <p>Reading in Chrome on Android? Tap <b>Share → Shelfmark</b> to save the page, or select text and share it to keep a highlight.</p>
+          <p class="tiny">Install Shelfmark to your home screen first.</p>
+          <button class="primary" data-action="add">+ Add your first essay</button>
+        </div>
       </div>
     </section>
 
     <!-- RECAP -->
     <section id="view-recap" class="view">
+      <div id="scopeSwitchRecap" class="lib-switch scope-switch hidden" role="group" aria-label="Show">
+        <button type="button" data-scope="novels" aria-pressed="false">Novels</button>
+        <button type="button" data-scope="essays" aria-pressed="false">Essays</button>
+        <button type="button" data-scope="all" aria-pressed="true">All</button>
+      </div>
       <div class="chips" id="periodChips"></div>
       <div id="customRange" class="custom-range hidden">
         <label>From <input type="date" id="rangeFrom"></label>
@@ -55,7 +82,13 @@
       <div id="recapBody"></div>
     </section>
 
-    <section id="view-charts" class="view"><div id="chartTop"></div><div id="chartGrid" class="chart-grid"></div></section>
+    <section id="view-charts" class="view">
+      <div id="scopeSwitchCharts" class="lib-switch scope-switch hidden" role="group" aria-label="Show">
+        <button type="button" data-scope="novels" aria-pressed="false">Novels</button>
+        <button type="button" data-scope="essays" aria-pressed="false">Essays</button>
+        <button type="button" data-scope="all" aria-pressed="true">All</button>
+      </div>
+      <div id="chartTop"></div><div id="chartGrid" class="chart-grid"></div></section>
 
     <!-- HISTORY -->
     <section id="view-history" class="view">
@@ -200,6 +233,75 @@
     </form>
   </dialog>
 
+  <!-- Essay editor -->
+  <dialog id="essayDialog" class="sheet">
+    <form id="essayForm" method="dialog">
+      <div class="sheet-head">
+        <h2 id="essayDialogTitle">Add essay</h2>
+        <button type="button" class="ghost small" data-close>Close</button>
+      </div>
+      <input type="hidden" name="id">
+      <label class="field">Link
+        <input name="url" type="url" placeholder="https://…" inputmode="url" autocomplete="off">
+      </label>
+      <div class="row gap wrap link-row" id="essayLinkRow">
+        <button type="button" id="essayFetch" class="ghost small" hidden>⤓ Fetch info</button>
+        <a id="essayOpen" class="link-out" target="_blank" rel="noopener" hidden>Open link ↗</a>
+      </div>
+      <p class="hint" id="essayFetchStatus"></p>
+      <label class="field">Title*
+        <input name="title" autocomplete="off">
+      </label>
+      <div class="grid2">
+        <label class="field">Author <input name="author" autocomplete="off"></label>
+        <label class="field">Site <input name="site" autocomplete="off" placeholder="from the link"></label>
+      </div>
+      <div class="grid2">
+        <label class="field">Words <input name="words" type="number" min="0" step="1" inputmode="numeric" placeholder="optional"></label>
+        <label class="field">Status
+          <select name="status"><option value="toread">To read</option><option value="read">Read</option></select>
+        </label>
+      </div>
+      <label class="field" id="essayReadDayRow" hidden>Read on <input name="readDay" type="date"></label>
+      <label class="field">Tags <span class="muted">(comma separated)</span> <input name="tags" autocomplete="off" placeholder="attention, craft"></label>
+      <label class="field">Notes <textarea name="notes" rows="3"></textarea></label>
+      <section id="essayHighlights" class="hl-section" hidden>
+        <h3 class="hl-head">Highlights</h3>
+        <ul id="essayHlList" class="hl-list"></ul>
+        <button type="button" id="addEssayHl" class="ghost small">+ Add highlight</button>
+      </section>
+      <div class="sheet-actions">
+        <button type="button" id="deleteEssay" class="danger ghost" hidden>Delete</button>
+        <button type="button" id="essayFav" class="ghost" aria-pressed="false" aria-label="Favourite">☆</button>
+        <span class="spacer"></span>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Highlight: add, edit, link to an essay -->
+  <dialog id="highlightDialog" class="sheet">
+    <form id="highlightForm" method="dialog">
+      <div class="sheet-head">
+        <h2 id="highlightDialogTitle">Add highlight</h2>
+        <button type="button" class="ghost small" data-close>Close</button>
+      </div>
+      <input type="hidden" name="id">
+      <input type="hidden" name="essayId">
+      <p class="hint" id="hlEssayLine"></p>
+      <label class="field" id="hlPickRow">Essay
+        <select name="pick"></select>
+      </label>
+      <label class="field">Passage* <textarea name="text" rows="5" placeholder="Paste or type the passage"></textarea></label>
+      <label class="field">Note <textarea name="note" rows="2" placeholder="optional"></textarea></label>
+      <div class="sheet-actions">
+        <button type="button" id="deleteHighlight" class="danger ghost" hidden>Delete</button>
+        <span class="spacer"></span>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
   <!-- Log chapters -->
   <dialog id="logDialog" class="sheet">
     <form id="logForm" method="dialog">
@@ -265,7 +367,7 @@
     <div id="streakBody"></div>
   </dialog>
 
-  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
 
   <script type="module" src="app.js"></script>
 </body>

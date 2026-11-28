@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, rangeFor, chartName, periodLabel, BUILTIN_CHART, MEASURES, GROUPS, STARTER_CHARTS, seedStarters, liveCharts, effectiveDefault, nextOrder, mergeByUpdatedAt, filterOptions, distinctOrders, isSupportedChart } from '../stats.js';
+import { aggregate, chartHtml, rangeFor, chartName, periodLabel, BUILTIN_CHART, MEASURES, GROUPS, STARTER_CHARTS, seedStarters, liveCharts, effectiveDefault, nextOrder, mergeByUpdatedAt, filterOptions, distinctOrders, isSupportedChart } from '../stats.js';
 import { novel, log } from './fixtures.mjs';
 const T = '2026-11-28'; // a Saturday
 const A = novel({ id: 'a', title: 'The Ninth Archive', author: 'K. Vale', source: 'Royal Road', status: 'reading', rating: 5, tags: ['Fantasy', 'Romance'], wpc: 2000 });
@@ -19,7 +19,7 @@ const nf = { status: [], source: [], tag: [] };
 
 test('exports lists', () => {
   assert.equal(MEASURES.length, 4);
-  assert.equal(GROUPS.length, 8);
+  assert.equal(GROUPS.length, 9);
 });
 test('chapters by novel, month', () =>
   assert.deepEqual(agg({}), [{ key: 'a', label: 'The Ninth Archive', value: 7 }, { key: 'b', label: 'Lord of Ash', value: 6 }]));
@@ -198,3 +198,60 @@ test('isSupportedChart accepts the builtin and every starter chart', () => {
 });
 test('aggregate with an unknown groupBy returns no groups', () =>
   assert.deepEqual(agg({ groupBy: 'genre' }), []));
+
+/* ---------------- scope: novels / essays / all ---------------- */
+const e1 = { id: 'e1', title: 'Notes on Attention', author: 'M. Ortiz', site: 'essays.example', words: 5000, tags: ['Craft'], status: 'read', readDay: '2026-11-05' };
+const e2 = { id: 'e2', title: 'Why Serial Fiction Works', author: 'K. Vale', site: 'blog.example', words: 2000, tags: ['Fantasy'], status: 'read', readDay: '2026-11-27' };
+const e3 = { id: 'e3', title: 'Unread', status: 'toread', readDay: null, words: 900 };
+const sc = (scope, o = {}, extra = {}) => agg(o, { ...ctx, essays: [e1, e2, e3], scope, ...extra });
+const row = (key, label, value) => ({ key, label, value });
+const novelsResult = [row('a', 'The Ninth Archive', 7), row('b', 'Lord of Ash', 6)];
+
+test('scope novels unchanged', () => assert.deepEqual(sc('novels'), novelsResult));
+test('missing scope = novels', () => assert.deepEqual(agg({}, { ...ctx, essays: [e1, e2, e3] }), novelsResult));
+test('essays words by title', () =>
+  assert.deepEqual(sc('essays', { measure: 'words' }), [row('e1', 'Notes on Attention', 5000), row('e2', 'Why Serial Fiction Works', 2000)]));
+test('all words by type', () =>
+  assert.deepEqual(sc('all', { measure: 'words', groupBy: 'type' }), [row('novels', 'Novels', 20000), row('essays', 'Essays', 7000)]));
+test('essays add no chapters', () => assert.deepEqual(sc('all'), novelsResult));
+test('all titles by author', () =>
+  assert.deepEqual(sc('all', { measure: 'novels', groupBy: 'author' }), [row('K. Vale', 'K. Vale', 2), row('M. Ortiz', 'M. Ortiz', 1), row('Unknown', 'Unknown', 1)]));
+test('all words by source', () =>
+  assert.deepEqual(sc('all', { measure: 'words', groupBy: 'source' }), [row('Royal Road', 'Royal Road', 14000), row('WebNovel', 'WebNovel', 6000), row('essays.example', 'essays.example', 5000), row('blog.example', 'blog.example', 2000)]));
+test('all words by tag', () =>
+  assert.deepEqual(sc('all', { measure: 'words', groupBy: 'tag' }), [row('Fantasy', 'Fantasy', 22000), row('Romance', 'Romance', 14000), row('Craft', 'Craft', 5000)]));
+test('all words by status', () =>
+  assert.deepEqual(sc('all', { measure: 'words', groupBy: 'status' }), [row('reading', 'Reading', 14000), row('essay', 'Essay', 7000), row('completed', 'Completed', 6000)]));
+test('essay status filter', () =>
+  assert.deepEqual(sc('all', { measure: 'words', filters: { ...nf, status: ['essay'] } }), [row('e1', 'Notes on Attention', 5000), row('e2', 'Why Serial Fiction Works', 2000)]));
+test('essays weekday, all time', () =>
+  assert.deepEqual(sc('essays', { measure: 'words', groupBy: 'weekday', period: 'all' }).map((g) => g.value), [0, 0, 0, 5000, 2000, 0, 0]));
+test('essays chapters empty', () => assert.deepEqual(sc('essays'), []));
+test('type outside all', () =>
+  assert.deepEqual(sc('novels', { measure: 'words', groupBy: 'type' }), [row('novels', 'Novels', 20000)]));
+test('essay with null words counts as a title', () =>
+  assert.deepEqual(sc('essays', { measure: 'novels' }, { essays: [{ ...e2, words: null }] }), [row('e2', 'Why Serial Fiction Works', 1)]));
+test('essay rating is Unrated', () =>
+  assert.deepEqual(sc('essays', { measure: 'words', groupBy: 'rating' }), [row(0, 'Unrated', 7000)]));
+test('essays by month, all time, spans essay months', () =>
+  assert.deepEqual(sc('essays', { measure: 'words', groupBy: 'month', period: 'all' }, { logs: [] }).map((g) => g.value), [7000]));
+test('all scope with zero essays equals novels', () => {
+  for (const o of [{}, { measure: 'words', groupBy: 'source' }, { measure: 'novels', groupBy: 'author' }, { groupBy: 'tag' }, { groupBy: 'status' }, { groupBy: 'rating' }, { groupBy: 'month', period: 'year' }, { groupBy: 'weekday', period: 'all' }, { groupBy: 'source', period: 'all' }])
+    assert.deepEqual(sc('all', o, { essays: [] }), sc('novels', o), JSON.stringify(o));
+});
+test('chartName titles', () =>
+  assert.equal(chartName({ ...BUILTIN_CHART, measure: 'novels' }, T, { titles: true }), 'Titles by title · This month'));
+test('type supported', () => assert.equal(isSupportedChart({ ...BUILTIN_CHART, groupBy: 'type' }), true));
+
+test('early essay: novels scope month keys ignore it; all scope starts at the essay month', () => {
+  const early = { ...e1, id: 'e0', readDay: '2025-12-10' };
+  const keys = (scope, essays) => agg({ period: 'all', groupBy: 'month', measure: 'words' }, { ...ctx, essays, scope }).map((g) => g.key);
+  assert.deepEqual(keys('novels', [early]), keys('novels', []));
+  assert.equal(keys('all', [early])[0], '2025-12');
+});
+test('tag pie footnote follows the Titles label', () => {
+  const g = [{ key: 'a', label: 'A', value: 2 }, { key: 'b', label: 'B', value: 1 }];
+  const spec = { measure: 'chapters', groupBy: 'tag', type: 'pie' };
+  assert.ok(chartHtml(spec, g, ['#111', '#222']).includes('Novels with several tags count once per tag.'));
+  assert.ok(chartHtml(spec, g, ['#111', '#222'], { titles: true }).includes('Titles with several tags count once per tag.'));
+});
