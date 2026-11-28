@@ -188,9 +188,10 @@ const pathSegs = (u) => { const k = normUrl(u).split('?')[0]; return k ? k.split
 const pathOf = (u) => { try { return new URL(String(u || '').trim()).pathname; } catch { return ''; } };
 
 // Chapter number from a share: title, then short text (sure), then URL slug (sure), then a /chapter/N segment (unsure).
-export const chapterFromShare = ({ title, text, url } = {}) => {
+export const chapterFromShare = ({ title, text, url, kind } = {}) => {
   const word = /\b(?:chapter|chap|ch|episode|ep)\.?\s*#?\s*(\d{1,5})\b/i;
-  const t = word.exec(String(title || '')) || word.exec(String(text || '').slice(0, 200));
+  // A highlight's text is the reader's selected passage, not a page title: never scan it.
+  const t = word.exec(String(title || '')) || (kind === 'highlight' ? null : word.exec(String(text || '').slice(0, 200)));
   if (t) return { n: +t[1], sure: true };
   const path = pathOf(url);
   const slug = /(?<![a-z])(?:chapter|chap|ch|episode|ep)[-_](\d{1,5})(?:\b|[-_])/i.exec(path);
@@ -231,13 +232,20 @@ const CHAPTERISH = /^(chapter|chapters|chap|ch|c|episode|ep)([-_]?\d+)?$/i;
 export const shareKeyFor = (url) => {
   const segs = pathSegs(url);
   let i = segs.findIndex((s) => CHAPTERISH.test(s) || /^chapter-/i.test(s));
-  if (i < 0) i = segs.length - 1;
-  return i < 1 ? null : hostOf(url) + '/' + segs.slice(0, i).join('/');
+  // No chapter-like segment: drop the last one, but only keep a key with 2+ segments (site.com/novel is too broad).
+  if (i < 0) { i = segs.length - 1; if (i < 2) return null; }
+  if (i < 1) return null;
+  const kept = segs.slice(0, i);
+  if (/^\d+$/.test(kept[kept.length - 1])) return null; // a date or ID-only tail (…/2024/05) matches other novels
+  return hostOf(url) + '/' + kept.join('/');
 };
 
 const STATUS_ORDER = ['reading', 'planned', 'onhold', 'completed', 'dropped'];
 const statusRank = (n) => { const i = STATUS_ORDER.indexOf(n.status); return i < 0 ? STATUS_ORDER.length : i; };
 const byRecent = (a, b) => statusRank(a) - statusRank(b) || (b.lastReadAt || 0) - (a.lastReadAt || 0);
+
+// Every live novel in picker order (status, then recency): the picker's "Show all novels" list.
+export const allNovelIds = (novels) => (novels || []).filter(live).sort(byRecent).map((n) => n.id);
 
 // What a share means for one specific novel: log | ahead | confirm | landing. Thresholds live here only.
 export const planForNovel = (share, novel) => {
@@ -249,6 +257,8 @@ export const planForNovel = (share, novel) => {
   const within = ch.n <= read + 50 && (!novel.totalChapters || ch.n <= novel.totalChapters);
   if (ch.sure && ch.n <= read) return { action: 'ahead', novelId: novel.id, n: ch.n };
   if (ch.sure && within) return { action: 'log', novelId: novel.id, n: ch.n };
+  // An unsure number outside read < n <= read + 50 (an ID like /chapter/45678) must not be pre-filled.
+  if (!ch.sure && !(ch.n > read && within)) return { action: 'confirm', novelId: novel.id, n: null };
   return { action: 'confirm', novelId: novel.id, n: ch.n };
 };
 

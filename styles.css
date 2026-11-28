@@ -246,6 +246,8 @@ dialog form { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
 .pick-list button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; text-align: left; background: var(--surface-2); border-radius: 12px; padding: 10px 12px; }
 .pick-list .pick-title { font-weight: 600; overflow-wrap: anywhere; }
 .pick-list .pick-meta { font-size: 13px; color: var(--muted, inherit); opacity: .75; }
+.pick-empty { margin: 0 0 12px; font-size: 14px; color: var(--muted, inherit); opacity: .75; }
+.pick-showall { width: 100%; margin-bottom: 12px; }
 .pick-actions { display: flex; flex-direction: column; gap: 8px; }
 .stepper { display: grid; grid-template-columns: 56px 1fr 56px; gap: 8px; margin-bottom: 10px; }
 .stepper button { background: var(--surface-2); border-radius: 12px; font-size: 26px; font-weight: 600; }

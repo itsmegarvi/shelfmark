@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chapterFromShare, matchNovel, novelSite, shareKeyFor, planNovelShare, planForNovel, detectSource, SOURCE_HINTS } from '../essays.js';
+import { chapterFromShare, matchNovel, novelSite, shareKeyFor, planNovelShare, planForNovel, allNovelIds, detectSource, SOURCE_HINTS } from '../essays.js';
 
 const A = { id: 'a', title: 'The Ninth Archive', url: 'https://www.royalroad.com/fiction/123/the-ninth', source: 'Royal Road', status: 'reading', chaptersRead: 10, totalChapters: 300, lastReadAt: 5 };
 const B = { id: 'b', title: 'Other', url: 'https://www.royalroad.com/fiction/12/other', source: 'Royal Road', status: 'onhold', chaptersRead: 3, lastReadAt: 9 };
@@ -73,3 +73,23 @@ test('forNovel: big jump confirms', () => assert.deepEqual(planForNovel(share('h
 test('forNovel: unsure confirms', () => assert.deepEqual(planForNovel(share('https://x.com/s/1/chapter/15'), A), { action: 'confirm', novelId: 'a', n: 15 }));
 test('forNovel: no chapter confirms', () => assert.deepEqual(planForNovel(share('https://x.com/s/1/reviews', 'Reviews'), A), { action: 'confirm', novelId: 'a', n: null }));
 test('forNovel: novel page itself is landing', () => assert.deepEqual(planForNovel(share(A.url, 'x'), A), { action: 'landing', novelId: 'a' }));
+
+// ---- final-review fixes ----
+test('forNovel: unsure ID-like chapter is not pre-filled (ScribbleHub)', () =>
+  assert.deepEqual(planForNovel(share('https://www.scribblehub.com/read/12345-x/chapter/45678/'), A), { action: 'confirm', novelId: 'a', n: null }));
+test('forNovel: unsure ID-like chapter is not pre-filled (old Royal Road)', () =>
+  assert.deepEqual(planForNovel(share('https://www.royalroad.com/fiction/1/x/chapter/45678/1-intro'), { ...A, totalChapters: 0 }), { action: 'confirm', novelId: 'a', n: null }));
+test('forNovel: unsure number inside the window keeps n', () =>
+  assert.deepEqual(planForNovel(share('https://asuracomic.net/novels/x/chapter/124'), { ...A, chaptersRead: 120, totalChapters: 0 }), { action: 'confirm', novelId: 'a', n: 124 }));
+test('forNovel: unsure number at or below read is not pre-filled', () =>
+  assert.deepEqual(planForNovel(share('https://x.com/s/1/chapter/5'), A), { action: 'confirm', novelId: 'a', n: null }));
+test('key: date-like tail is not remembered', () => assert.equal(shareKeyFor('https://translator.com/2024/05/novel-a-chapter-12/'), null));
+test('key: single-segment fallback is not remembered', () => assert.equal(shareKeyFor('https://site.com/novel/98765'), null));
+test('chapter: highlight text is not scanned', () =>
+  assert.equal(chapterFromShare({ kind: 'highlight', title: 'Some page', text: 'as foretold in chapter 3 of the old book', url: 'https://x.com/a' }), null));
+test('chapter: essay-kind short text still scanned', () =>
+  assert.deepEqual(chapterFromShare({ kind: 'essay', title: '', text: 'Chapter 3', url: 'https://x.com/a' }), { n: 3, sure: true }));
+test('plan: highlight text mentioning a chapter does not log', () =>
+  assert.deepEqual(planNovelShare(share(RR, 'The Ninth Archive', 'as foretold in chapter 3 of the old book, they rose', 'highlight'), ctx), { action: 'landing', novelId: 'a' }));
+test('allNovelIds: live novels in status/recency order', () =>
+  assert.deepEqual(allNovelIds([A, B, C, D, E, F]), ['a', 'c', 'e', 'f', 'b']));

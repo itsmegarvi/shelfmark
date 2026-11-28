@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { SOURCE_HINTS, planNovelShare, planForNovel, chapterFromShare, shareKeyFor, detectSource, essayFilterOptions, earliestReadYm, showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
+import { SOURCE_HINTS, allNovelIds, planNovelShare, planForNovel, chapterFromShare, shareKeyFor, detectSource, essayFilterOptions, earliestReadYm, showEssaysIntro, perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -1095,14 +1095,14 @@ async function runShare(q) {
   handleNovelPlan(share, plan);
 }
 // Executes a share plan; the picker re-enters here with a plan for the chosen novel.
-function handleNovelPlan(share, plan) {
+function handleNovelPlan(share, plan, { revert } = {}) {
   const novel = plan.novelId ? state.novels[plan.novelId] : null;
   if (plan.action === 'log' && novel) {
     setLibSide('novels', { stamp: false });
     const res = logChapters(novel.id, plan.n - (novel.chaptersRead || 0));
     toast(`Now on chapter ${plan.n} · ${novel.title}`, [
-      { label: 'Undo', fn: () => undoLog(res) },
-      { label: 'Save as essay instead', fn: () => { undoLog(res); saveShareAsEssaySafe(share); } },
+      { label: 'Undo', fn: () => { undoLog(res); revert?.(); } },
+      { label: 'Save as essay instead', fn: () => { undoLog(res); revert?.(); saveShareAsEssaySafe(share); } },
     ]);
   } else if (plan.action === 'ahead' && novel) {
     setLibSide('novels', { stamp: false });
@@ -1794,25 +1794,31 @@ if (!novels().some((n) => n.status === 'reading')) lib.status = 'all';
 seedStarters(state.charts, state.settings) && persist();
 renderAccount();
 render();
-initFirebase();
-handleShare();
-
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-}
-
 /* ---------------- Which novel is this? ---------------- */
 const pd = $('#pickNovelDialog');
 let pickShare = null, pickPlan = null, pickChose = false;
-function openNovelPicker(share, plan) {
-  pickShare = share; pickPlan = plan; pickChose = false;
-  const rows = plan.candidates.map((id) => state.novels[id]).filter((n) => n && !n.deleted);
+function renderPickList(ids) {
+  const rows = ids.map((id) => state.novels[id]).filter((n) => n && !n.deleted);
   $('#pickNovelList').innerHTML = rows.map((n) =>
     `<button type="button" data-novel="${esc(n.id)}"><span class="pick-title">${esc(n.title)}</span><span class="pick-meta">${esc(n.source || '')} · Ch ${esc(n.chaptersRead || 0)}</span></button>`).join('');
+  return rows.length;
+}
+function openNovelPicker(share, plan) {
+  pickShare = share; pickPlan = plan; pickChose = false;
+  const shown = renderPickList(plan.candidates);
+  $('#pickNovelEmpty').textContent = `No ${plan.source || 'matching'} novels yet`;
+  $('#pickNovelEmpty').hidden = shown > 0;
+  const total = allNovelIds(Object.values(state.novels || {})).length;
+  $('#pickShowAll').hidden = total <= shown;
   setLibSide('novels', { stamp: false });
   pd.showModal();
 }
 function pickDone() { pickChose = true; pd.close(); }
+$('#pickShowAll').addEventListener('click', () => {
+  const shown = renderPickList(allNovelIds(Object.values(state.novels || {})));
+  $('#pickNovelEmpty').hidden = shown > 0;
+  $('#pickShowAll').hidden = true;
+});
 $('#pickNovelList').addEventListener('click', (e) => {
   const b = e.target.closest('[data-novel]');
   const novel = b && state.novels[b.dataset.novel];
@@ -1820,10 +1826,13 @@ $('#pickNovelList').addEventListener('click', (e) => {
   const share = pickShare;
   // Remember only real chapter links: a non-chapter URL's key can be too broad (site.com/novel).
   const k = chapterFromShare(share) ? shareKeyFor(share.url) : null;
+  const prevKeys = novel.shareKeys;
   const chosen = k ? { ...novel, shareKeys: [...(novel.shareKeys || []).filter((x) => x !== k), k].slice(-5) } : novel;
   if (k) put('novels', chosen);
   pickDone();
-  handleNovelPlan(share, planForNovel(share, chosen));
+  // Undo / "Save as essay instead" on the log toast must also forget the key this pick just added.
+  const revert = k ? () => { const cur = state.novels[novel.id]; if (cur) put('novels', { ...cur, shareKeys: prevKeys || [] }); } : null;
+  handleNovelPlan(share, planForNovel(share, chosen), { revert });
 });
 $('#pickAddNew').addEventListener('click', () => {
   const share = pickShare;
@@ -1839,6 +1848,14 @@ pd.addEventListener('close', () => {
   const share = pickShare;
   toast('Share discarded', { label: 'Save as essay', fn: () => saveShareAsEssaySafe(share) });
 });
+
+
+initFirebase();
+handleShare();
+
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 
 // Novel sheet: remembered share links
 $('#forgetShareKeys').addEventListener('click', () => {
