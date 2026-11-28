@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normUrl, parseShare, planShare, showEssaysIntro, essayReads, unlinkHighlights, relinkHighlights, newEssay, perDayReading, readingDays, highlightMatches, sortHighlights } from '../essays.js';
+import { normUrl, parseShare, planShare, showEssaysIntro, essayReads, unlinkHighlights, relinkHighlights, newEssay, perDayReading, readingDays, highlightMatches, sortHighlights, historyRows } from '../essays.js';
 import { perDayChapters } from '../stats.js';
 import { log } from './fixtures.mjs';
 
@@ -195,4 +195,23 @@ test('essayRecap: reads, words, favourites, highlights, sites and tags in range'
 test('essayRecap: out-of-range, deleted and unread essays are ignored; empty is all zero', () => {
   const r = essayRecap([R1, { ...R2, deleted: true }], [], '2026-11-10', '2026-11-28');
   assert.deepEqual(r, { read: [], count: 0, words: 0, favAdded: 0, highlightsSaved: 0, bySite: {}, tags: {} });
+});
+
+test('historyRows interleaves logs and essay reads, day desc then timestamp desc', () => {
+  const logs = [log('n1', '2026-11-27', 2, { createdAt: 100 }), log('n1', '2026-11-28', 1, { createdAt: 50 }), log('n1', '2026-11-28', 1, { createdAt: 300 })];
+  const essays = [
+    { id: 'e1', status: 'read', readDay: '2026-11-28', updatedAt: 200 },
+    { id: 'e2', status: 'read', readDay: '2026-11-26', updatedAt: 999 },
+    { id: 'e3', status: 'toread', readDay: null, updatedAt: 1 },
+    { id: 'e4', status: 'read', readDay: '2026-11-28', updatedAt: 5, deleted: true },
+  ];
+  const rows = historyRows(logs, essays);
+  assert.deepEqual(rows.map((r) => [r.kind, r.day, r.sortKey]), [
+    ['log', '2026-11-28', 300], ['essay', '2026-11-28', 200], ['log', '2026-11-28', 50],
+    ['log', '2026-11-27', 100], ['essay', '2026-11-26', 999]]);
+  assert.equal(rows[1].id, 'e1');
+});
+test('historyRows with no essays keeps the v1.6.0 order', () => {
+  const logs = [log('n', '2026-01-01', 1, { createdAt: 1 }), log('n', '2026-01-02', 1, { createdAt: 2 })];
+  assert.deepEqual(historyRows(logs, []).map((r) => r.id), [logs[1].id, logs[0].id]);
 });

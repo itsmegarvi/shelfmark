@@ -31,7 +31,8 @@ export const parseShare = ({ title, text, url } = {}) => {
   return { kind: 'none', url: null, text: '', title: t };
 };
 
-import { dayStr } from './stats.js';
+// Local-day string; kept here so essays.js imports nothing (stats.js imports this file).
+const dayOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 const live = (o) => !o.deleted;
 
@@ -115,7 +116,15 @@ export const essayRecap = (essays, highlights, from, to) => {
     if (e.site) bySite[e.site] = (bySite[e.site] || 0) + (e.words || 0);
     for (const t of e.tags || []) tags[t] = (tags[t] || 0) + 1;
   }
-  const favAdded = essays.filter((e) => live(e) && e.favAt && inR(dayStr(new Date(e.favAt)))).length;
-  const highlightsSaved = highlights.filter((h) => live(h) && h.createdAt && inR(dayStr(new Date(h.createdAt)))).length;
+  const favAdded = essays.filter((e) => live(e) && e.favAt && inR(dayOf(new Date(e.favAt)))).length;
+  const highlightsSaved = highlights.filter((h) => live(h) && h.createdAt && inR(dayOf(new Date(h.createdAt)))).length;
   return { read, count: read.length, words, favAdded, highlightsSaved, bySite, tags };
 };
+
+// Log tab rows: chapter logs plus read essays, newest day first, then newest timestamp first
+// (createdAt for logs, updatedAt for essays). Logs are passed in already filtered.
+export const historyRows = (logs, essays) => [
+  ...logs.map((l) => ({ kind: 'log', day: l.day, sortKey: l.createdAt, id: l.id })),
+  ...essays.filter((e) => live(e) && e.status === 'read' && e.readDay)
+    .map((e) => ({ kind: 'essay', day: e.readDay, sortKey: e.updatedAt || 0, id: e.id })),
+].sort((a, b) => b.day.localeCompare(a.day) || b.sortKey - a.sortKey);

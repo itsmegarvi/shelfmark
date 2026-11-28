@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights } from './essays.js';
+import { perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights, historyRows } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -1469,11 +1469,19 @@ function scopedRecapText(r, label, rangeTxt, x) {
 /* ---------------- History ---------------- */
 let historyLimit = 60;
 function renderHistory() {
-  const all = logs().sort((a, b) => (b.day.localeCompare(a.day)) || (b.createdAt - a.createdAt));
+  const all = historyRows(logs(), liveEssays());
   const shown = all.slice(0, historyLimit);
   let html = '', lastDay = null;
-  shown.forEach((l) => {
-    if (l.day !== lastDay) { html += `<li class="history-day">${esc(prettyDay(l.day))}</li>`; lastDay = l.day; }
+  shown.forEach((r) => {
+    if (r.day !== lastDay) { html += `<li class="history-day">${esc(prettyDay(r.day))}</li>`; lastDay = r.day; }
+    if (r.kind === 'essay') {
+      const e = state.essays[r.id];
+      html += `<li class="history-item"><span class="t">📄 ${esc(e.title || e.url)}</span>
+      ${e.words > 0 ? `<span class="c">${compact(e.words)}w</span>` : ''}
+      <button data-unreadessay="${e.id}" aria-label="Mark unread">×</button></li>`;
+      return;
+    }
+    const l = state.logs[r.id];
     const n = state.novels[l.novelId];
     html += `<li class="history-item"><span class="t">${esc(n.title)}${l.backfill ? ' <span class="muted">· starting point</span>' : ''}</span>
       <span class="c">${l.chapters > 0 ? '+' : ''}${num(l.chapters)} ch · ${compact(wordsOf(l))}w</span>
@@ -1484,6 +1492,13 @@ function renderHistory() {
 }
 $('#moreHistory').addEventListener('click', () => { historyLimit += 100; renderHistory(); });
 $('#historyList').addEventListener('click', (e) => {
+  const u = e.target.closest('[data-unreadessay]');
+  if (u) {
+    const ess = state.essays[u.dataset.unreadessay];
+    const before = { status: ess.status, readDay: ess.readDay };
+    put('essays', { ...ess, status: 'toread', readDay: null });
+    return toast('Marked unread', { label: 'Undo', fn: () => put('essays', { ...state.essays[ess.id], ...before }) });
+  }
   const b = e.target.closest('[data-dellog]');
   if (!b) return;
   if (confirm('Delete this entry? The novel\'s chapter count will be adjusted.')) { deleteLog(b.dataset.dellog); toast('Entry deleted'); }

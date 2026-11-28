@@ -1,5 +1,5 @@
 /* Pure helpers and stats maths — no DOM, no localStorage. */
-import { essayReads } from './essays.js'; // essays.js imports nothing, so no cycle
+import { essayReads } from './essays.js'; // essays.js must not import stats.js (that would be a cycle)
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const pad = (n) => String(n).padStart(2, '0');
 export const dayStr = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
