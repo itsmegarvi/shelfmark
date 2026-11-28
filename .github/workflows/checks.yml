@@ -1,0 +1,37 @@
+name: Checks
+
+# Runs on every pull request into main, and on main itself.
+# Branch protection on main requires the "checks" job to pass before a PR can be merged.
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Unit and integrity tests
+        run: node --test tests/*.test.mjs
+
+      - name: Install the smoke-test browser driver
+        run: npm ci --prefix .github/smoke --no-audit --no-fund
+
+      - name: Browser smoke test (Chrome, 360 px)
+        run: node .github/smoke/smoke.mjs
