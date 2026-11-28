@@ -19,11 +19,13 @@ Both use the same steps for Firebase and Cloudflare. The only differences are wh
 
 **Setting it up with an AI assistant?** Point it at [`AGENTS.md`](AGENTS.md). That file has step-by-step instructions it can follow, and lists the steps you have to do yourself, such as signing in.
 
-## What it does (v1.5.1)
+## What it does (v1.6.0)
 - **Library:** novels with a cover, source, status, rating, tags and notes. Search, sort, and filter by status or source.
 - **Logging:** tap **+1** after a chapter. Tap **▾** next to it to log 2, 3, 5, 10, 15, 20, 25 or 50 at once, or **Custom / up to chapter… / other date** for anything else. Every log can be undone from the toast.
 - **Word estimates:** chapters × average words per chapter. AO3 uses the exact total word count.
 - **Recap:** chapters, words, reading days, streaks, top novels and sources for any period (week, month, year, all time, or custom).
+- **Streak:** a card on Library shows this week and a nudge if you haven't read today. Tap it for a month calendar with your best streak.
+- **Charts:** a new tab with a ★ default chart and saved charts. **Customize** with count, split, period, filters, and bar or pie. Synced and included in backups.
 - **Auto-fetch (optional):** paste a novel link and tap **⤓ Fetch info** to fill in the cover, title, author, genres, chapter count and a word average.
 - **Any site:** AsuraNovels, WebNovel, LightWebNovelReads, NovelCodex, WuxiaWorld, AO3, Royal Road and ScribbleHub are built in. Paste a link from any other site and its domain is added to your sources. You can also edit the list in **Settings → Defaults → Sources**.
 - **Look:** dark and light follow your phone. Status chips are coloured (Reading blue, Plan purple, Completed green, On hold yellow, Dropped red). Pick an accent in **Settings → Theme colour**.
@@ -125,6 +127,7 @@ Every device then goes straight to **Sign in with Google**. Don't do this on the
   3. Commit any small change, such as editing `.nojekyll`, to trigger a fresh deploy.
 
 ## Changelog
+- **1.6.0:** a reading streak card with a month calendar on Library, and a **Charts** tab with saved, customizable charts.
 - **1.5.1:** the setup link also carries the Worker URL (`&fetcher=`). Added the hosted-vs-fork guide and `AGENTS.md`.
 - **1.5.0:** a **▾** next to **+1** logs several chapters at once.
 - **1.4.0:** works with any site, WuxiaWorld support, and new sources are added automatically.

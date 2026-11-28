@@ -83,7 +83,7 @@ Ask the user to:
 - **Settings** shows "Connected to Firebase project <PROJECT_ID>", and after sign-in, "Signed in as <email>".
 - **Settings → Auto-fetch → Test** says the Worker is reachable.
 - Add a novel, paste a link (e.g. a WuxiaWorld novel page), and tap **⤓ Fetch info**. The title, cover and chapter count should fill in.
-- The version is shown at the bottom of Settings (currently 1.5.1).
+- The version is shown at the bottom of Settings (currently 1.6.0).
 
 ## Troubleshooting
 | Symptom | Fix |
