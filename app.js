@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { perDayReading, readingDays, normUrl, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights } from './essays.js';
+import { perDayReading, readingDays, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -951,6 +951,22 @@ function openEssay(id) {
 ef.url.addEventListener('input', updateEssayLinks);
 ef.status.addEventListener('change', updateEssayReadRow);
 $('#essayFav').addEventListener('click', () => setEssayFav($('#essayFav').getAttribute('aria-pressed') !== 'true'));
+// Shared by the sheet's Fetch info button and the share-target background fetch. Throws if the page can't be
+// read; a failed word count only leaves words null. apply(info) is called after each stage with what we have so far.
+async function fetchEssayInfo(url, { onStatus = () => {}, apply = () => {} } = {}) {
+  onStatus('Reading page…');
+  const m = await fetchJson('/meta?url=' + encodeURIComponent(url));
+  const info = { title: m.title || '', author: m.author || '', site: hostOf(url) || m.source || '', words: null };
+  apply(info);
+  onStatus('Counting words…');
+  try {
+    const w = await fetchJson('/words?u=' + encodeURIComponent(url));
+    const n = w.counts?.[0];
+    if (n > 0) info.words = n;
+  } catch { /* words stay null */ }
+  apply(info);
+  return info;
+}
 let essayFetching = false;
 $('#essayFetch').addEventListener('click', async () => {
   if (essayFetching) return;
@@ -958,18 +974,16 @@ $('#essayFetch').addEventListener('click', async () => {
   if (!fetcher()) { st.textContent = 'Add your Worker URL first: Settings → Auto-fetch → Fetcher URL → Save.'; return; }
   essayFetching = true; btn.disabled = true;
   try {
-    st.textContent = 'Reading page…';
-    const m = await fetchJson('/meta?url=' + encodeURIComponent(url));
-    if (m.title && !ef.title.value.trim()) ef.title.value = m.title;
-    if (m.author && !ef.author.value.trim()) ef.author.value = m.author;
-    if (!ef.site.value.trim()) ef.site.value = hostOf(url) || m.source || '';
-    st.textContent = 'Counting words…';
-    try {
-      const w = await fetchJson('/words?u=' + encodeURIComponent(url));
-      const n = w.counts?.[0];
-      if (n > 0 && !ef.words.value.trim()) ef.words.value = n;
-      st.textContent = n > 0 ? `Done · ${num(n)} words.` : 'Got the details, but couldn\'t count words: type them in if you want a time estimate.';
-    } catch { st.textContent = 'Got the details, but couldn\'t count words: type them in if you want a time estimate.'; }
+    const info = await fetchEssayInfo(url, {
+      onStatus: (s) => { st.textContent = s; },
+      apply: (i) => {
+        if (i.title && !ef.title.value.trim()) ef.title.value = i.title;
+        if (i.author && !ef.author.value.trim()) ef.author.value = i.author;
+        if (!ef.site.value.trim()) ef.site.value = i.site;
+        if (i.words && !ef.words.value.trim()) ef.words.value = i.words;
+      },
+    });
+    st.textContent = info.words ? `Done · ${num(info.words)} words.` : 'Got the details, but couldn\'t count words: type them in if you want a time estimate.';
   } catch (err) {
     st.textContent = 'Fetch failed: ' + err.message;
   } finally { essayFetching = false; btn.disabled = false; }
@@ -1013,6 +1027,54 @@ $('#deleteEssay').addEventListener('click', () => {
   ed.close();
   deleteEssay(id);
 });
+
+/* ---- Share target: Android "Share" -> ./?title=&text=&url= ---- */
+// A new To read essay from a shared link. Title is the share's (or the host); a Worker, if set, fills the rest quietly.
+function createSharedEssay(url, title, { silent } = {}) {
+  const rec = { ...newEssay({ url, title: title || hostOf(url) || url }), id: newId() };
+  essayChip = 'toread';
+  put('essays', rec, { silent });
+  if (fetcher() && isHttp(url)) {
+    fetchEssayInfo(url).then((info) => {
+      const cur = state.essays[rec.id];
+      if (!cur || cur.deleted) return;
+      const patch = {};
+      if (info.title && !title) patch.title = info.title;
+      if (info.author && !cur.author) patch.author = info.author;
+      if (info.site && !cur.site) patch.site = info.site;
+      if (info.words && !cur.words) patch.words = info.words;
+      if (Object.keys(patch).length) put('essays', { ...cur, ...patch });
+    }).catch(() => {});
+  }
+  return rec;
+}
+async function handleShare() {
+  const q = new URLSearchParams(location.search);
+  if (!['title', 'text', 'url'].some((k) => q.has(k))) return;
+  const share = parseShare({ title: q.get('title'), text: q.get('text'), url: q.get('url') });
+  history.replaceState(null, '', './'); // a reload must never re-import
+  setLibSide('essays'); // also stamps essaysIntroSeen: sharing proves the user found the feature
+  // Signed-in users may have this page on another device: let the first sync land (max 4 s) before the duplicate check.
+  await Promise.race([syncReady, new Promise((r) => setTimeout(r, 4000))]);
+  const plan = planShare(share, liveEssays());
+  if (plan.action === 'open') {
+    openEssay(plan.essayId);
+    toast('Already saved');
+  } else if (plan.action === 'create') {
+    const rec = createSharedEssay(share.url, share.title);
+    toast('Saved to To read', { label: 'Edit', fn: () => openEssay(rec.id) });
+  } else if (plan.action === 'highlight' || plan.action === 'create-highlight') {
+    const essayId = plan.essayId || createSharedEssay(share.url, share.title, { silent: true }).id;
+    const h = { id: newId(), url: share.url, text: share.text, note: '', essayId, createdAt: Date.now() };
+    put('highlights', h);
+    toast('Highlight saved', { label: 'Add note', fn: () => openHighlight(h.id) });
+  } else if (plan.action === 'unlinked') {
+    const h = { id: newId(), url: null, text: share.text, note: '', essayId: null, createdAt: Date.now() };
+    put('highlights', h);
+    openHighlight(h.id); // the sheet's essay picker; leaving it unlinked is fine
+    toast('Highlight saved');
+  }
+}
 
 /* ---- Highlights: sheet, in-essay section, menu ---- */
 const hd = $('#highlightDialog');
@@ -1427,6 +1489,10 @@ function download(name, content, type) {
 
 /* ---------------- Firebase sync ---------------- */
 let fb = null; // { auth, db, api, user, unsubs }
+// Resolves when the first sync merge is done, or straight away when there is nothing to wait for (no Firebase,
+// signed out, or sync failed). handleShare awaits it (with a timeout) before its duplicate check.
+let syncDone;
+const syncReady = new Promise((r) => { syncDone = r; });
 function setSync(s) {
   const dot = $('#syncState');
   dot.className = 'sync-dot ' + (s || '');
@@ -1439,7 +1505,7 @@ function renderAccount() {
   btn.textContent = fb?.user ? (fb.user.displayName?.split(' ')[0] || 'Account') : 'Sign in';
 }
 async function initFirebase() {
-  if (!firebaseConfig?.apiKey) return;
+  if (!firebaseConfig?.apiKey) { syncDone(); return; }
   try {
     const base = `https://www.gstatic.com/firebasejs/${FIREBASE_V}`;
     const [app, auth, fs] = await Promise.all([import(`${base}/firebase-app.js`), import(`${base}/firebase-auth.js`), import(`${base}/firebase-firestore.js`)]);
@@ -1449,10 +1515,11 @@ async function initFirebase() {
     auth.onAuthStateChanged(fb.auth, (user) => {
       fb.user = user;
       renderAccount(); renderSettings();
-      if (user) startSync(); else stopSync();
+      if (user) startSync(); else { stopSync(); syncDone(); }
     });
   } catch (e) {
     console.error(e);
+    syncDone();
     toast('Cloud sync unavailable (offline?) — working locally');
   }
 }
@@ -1495,6 +1562,7 @@ async function startSync() {
       await batch.commit();
     }
     persist(); render();
+    syncDone();
     fb.unsubs = KINDS.map((kind) => F.onSnapshot(colRef(kind), (snap) => {
       let changed = false;
       snap.docChanges().forEach((ch) => {
@@ -1511,6 +1579,7 @@ async function startSync() {
     if (toPush.length) toast(`Synced ${toPush.length} local changes`);
   } catch (e) {
     console.error(e);
+    syncDone();
     setSync('');
     toast('Sync failed: ' + (e.code || e.message));
   }
@@ -1553,6 +1622,7 @@ seedStarters(state.charts, state.settings) && persist();
 renderAccount();
 render();
 initFirebase();
+handleShare();
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   navigator.serviceWorker.register('sw.js').catch(() => {});

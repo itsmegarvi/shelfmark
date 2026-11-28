@@ -33,6 +33,17 @@ export const parseShare = ({ title, text, url } = {}) => {
 
 const live = (o) => !o.deleted;
 
+// What to do with a parsed share, given the current essays: a pure decision, the DOM flow just executes it.
+// none | open (essayId: already saved) | create | highlight (essayId) | create-highlight | unlinked
+export const planShare = (share, essays) => {
+  if (share.kind === 'none') return { action: 'none' };
+  const key = normUrl(share.url);
+  const hit = key && essays.find((e) => live(e) && normUrl(e.url) === key);
+  if (share.kind === 'essay') return hit ? { action: 'open', essayId: hit.id } : { action: 'create' };
+  if (hit) return { action: 'highlight', essayId: hit.id };
+  return share.url ? { action: 'create-highlight' } : { action: 'unlinked' };
+};
+
 // One entry per live essay that has been read: feeds the shared stats.
 export const essayReads = (essays) => essays
   .filter((e) => live(e) && e.status === 'read' && e.readDay)

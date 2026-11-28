@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normUrl, parseShare, showEssaysIntro, essayReads, unlinkHighlights, relinkHighlights, newEssay, perDayReading, readingDays, highlightMatches, sortHighlights } from '../essays.js';
+import { normUrl, parseShare, planShare, showEssaysIntro, essayReads, unlinkHighlights, relinkHighlights, newEssay, perDayReading, readingDays, highlightMatches, sortHighlights } from '../essays.js';
 import { perDayChapters } from '../stats.js';
 import { log } from './fixtures.mjs';
 
@@ -152,4 +152,27 @@ test('sortHighlights: newest first, input untouched', () => {
   const list = [{ id: 'a', createdAt: 1 }, { id: 'b', createdAt: 3 }, { id: 'c' }];
   assert.deepEqual(sortHighlights(list).map((x) => x.id), ['b', 'a', 'c']);
   assert.deepEqual(list.map((x) => x.id), ['a', 'b', 'c']);
+});
+
+test('planShare: none does nothing', () => {
+  assert.deepEqual(planShare({ kind: 'none', url: null, text: '', title: '' }, []), { action: 'none' });
+});
+test('planShare: essay already saved (www, slash, tracking ignored)', () => {
+  const es = [{ id: 'a', url: 'https://blog.example/new-post' }];
+  assert.deepEqual(planShare({ kind: 'essay', url: 'http://www.blog.example/new-post/?utm_source=x', text: '', title: '' }, es), { action: 'open', essayId: 'a' });
+});
+test('planShare: essay not saved -> create; deleted essays do not count', () => {
+  const es = [{ id: 'a', url: 'https://blog.example/p', deleted: true }];
+  assert.deepEqual(planShare({ kind: 'essay', url: 'https://blog.example/p', text: '', title: '' }, es), { action: 'create' });
+});
+test('planShare: highlight on a known essay', () => {
+  const es = [{ id: 'a', url: 'https://essays.example/attention' }];
+  assert.deepEqual(planShare({ kind: 'highlight', url: 'https://essays.example/attention#:~:text=A', text: 'x y z', title: '' }, es), { action: 'highlight', essayId: 'a' });
+});
+test('planShare: highlight with a new url creates the essay; without a url stays unlinked', () => {
+  assert.deepEqual(planShare({ kind: 'highlight', url: 'https://e.com/n', text: 'x y z', title: '' }, []), { action: 'create-highlight' });
+  assert.deepEqual(planShare({ kind: 'highlight', url: null, text: 'x y z', title: '' }, []), { action: 'unlinked' });
+});
+test('planShare: unparseable url counts as no match, still creates', () => {
+  assert.deepEqual(planShare({ kind: 'essay', url: 'ftp://x', text: '', title: '' }, [{ id: 'a', url: '' }]), { action: 'create' });
 });
