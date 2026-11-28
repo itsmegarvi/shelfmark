@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt } from './stats.js';
+import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
 const CFG_KEY = 'shelfmark:fbconfig';
@@ -375,6 +375,8 @@ function ccRender({ keepName } = {}) {
   $('#ccGroup').innerHTML = ccChips(GROUPS, (k) => d.groupBy === k, 'data-v');
   $('#ccPeriod').innerHTML = ccChips(PERIODS, (k) => d.period === k, 'data-v');
   $('#ccType').innerHTML = ccChips([['bar', 'Bar'], ['pie', 'Pie']], (k) => d.type === k, 'data-v');
+  const pieChip = $('#ccType [data-v="pie"]'); // Month always draws columns, so Pie isn't offered for it
+  if (pieChip) { pieChip.disabled = d.groupBy === 'month'; pieChip.title = pieChip.disabled ? 'Month is always drawn as columns' : ''; }
   $('#ccCustom').hidden = d.period !== 'custom';
   const tags = collectTags(novels());
   const sets = { status: STATUSES, source: state.settings.sources.map((s) => [s, s]), tag: tags.map((t) => [t, t]) };
@@ -385,7 +387,13 @@ function ccRender({ keepName } = {}) {
     $('.cc-chips', box).innerHTML = opts.length ? ccChips(opts, (k) => sel.includes(k), 'data-v') : '<span class="muted">No tags yet</span>';
   }
 }
+const CC_FIELDS = ['measure', 'groupBy', 'period', 'from', 'to', 'filters', 'type', 'nameEdited'];
+const ccEditable = () => Object.fromEntries(CC_FIELDS.map((k) => [k, structuredClone(ccDraft[k])]));
 function openChartEditor(chart) {
+  if (chart && !isSupportedChart(chart)) return toast('Needs a newer version of Shelfmark to edit this chart');
+  try { ccOpen(chart); } catch (err) { console.error('chart editor failed', err); toast("Couldn't open the chart editor"); }
+}
+function ccOpen(chart) {
   ccDraft = structuredClone(chart || BUILTIN_CHART);
   ccDraft.filters = { status: [], source: [], tag: [], ...(ccDraft.filters || {}) };
   ccEditingId = chart?.id && state.charts[chart.id] && !state.charts[chart.id].deleted ? chart.id : null;
@@ -399,7 +407,7 @@ function ccSave(id, base, over) {
   if (!id) return;
   if (ccDraft.period === 'custom') [ccDraft.from, ccDraft.to] = rangeFor(ccDraft, dayStr());
   const name = ccDraft.nameEdited ? ccDraft.name.trim() : chartName(ccDraft, dayStr());
-  put('charts', { ...base, ...ccDraft, ...over, id, name });
+  put('charts', { ...base, ...ccEditable(), ...over, id, name });
   chartTopId = id;
   $('#chartDialog').close();
   renderCharts();
@@ -411,7 +419,7 @@ $('#chartDialog').addEventListener('click', (e) => {
     const fkey = { ccStatus: 'status', ccSource: 'source', ccTag: 'tag' }[box.id];
     if (fkey) d.filters[fkey] = toggleIn(d.filters[fkey], v);
     else if (box.id === 'ccMeasure') d.measure = v;
-    else if (box.id === 'ccGroup') d.groupBy = v;
+    else if (box.id === 'ccGroup') { d.groupBy = v; if (v === 'month') d.type = 'bar'; }
     else if (box.id === 'ccPeriod') {
       d.period = v;
       if (v === 'custom' && (!d.from || !d.to)) {
@@ -419,11 +427,16 @@ $('#chartDialog').addEventListener('click', (e) => {
         $('#ccFrom').value = d.from; $('#ccTo').value = d.to;
       }
     }
-    else if (box.id === 'ccType') d.type = v;
+    else if (box.id === 'ccType') { if (!(v === 'pie' && d.groupBy === 'month')) d.type = v; }
     return ccRender();
   }
   if (e.target.closest('#ccSaveNew')) return ccSave(newId(), {}, { order: nextOrder(state.charts), createdAt: Date.now(), deleted: false });
-  if (e.target.closest('#ccUpdate')) return ccEditingId && ccSave(ccEditingId, state.charts[ccEditingId], {});
+  if (e.target.closest('#ccUpdate')) {
+    const cur = ccEditingId && state.charts[ccEditingId];
+    if (!cur) return;
+    if (cur.deleted) { $('#ccUpdate').hidden = true; ccEditingId = null; return toast('Deleted on another device. Use Save as new'); }
+    return ccSave(ccEditingId, cur, {});
+  }
 });
 $('#ccName').addEventListener('input', (e) => {
   const v = e.target.value.trim();
@@ -445,9 +458,12 @@ function renderCharts() {
   const top = topChart(), isDef = top.id === effectiveDefault(state.charts, state.settings).id;
   const colors = chartColors(), ctx = chartCtx();
   const safeHtml = (c, opts) => {
+    const note = (msg) => (opts?.mini ? `<div class="muted chart-empty">${msg}</div>` : `<div class="empty chart-empty">${msg}</div>`);
+    if (!isSupportedChart(c)) return note('Needs a newer version of Shelfmark');
     try { return chartHtml(c, aggregate(c, ctx), colors, opts); }
-    catch (err) { console.error('chart render failed', c.id, err); return chartHtml(c, [], colors, opts); }
+    catch (err) { console.error('chart render failed', c.id, err); return note("Couldn't draw this chart"); }
   };
+  const defId = effectiveDefault(state.charts, state.settings).id;
   const title = (isDef ? '★ ' : '') + chartTitle(top);
   const sub = top.nameEdited ? `<div class="sub muted">${esc(periodLabel(top, ctx.today))}</div>` : '<div class="sub"></div>';
   $('#chartTop').innerHTML = `<div class="card chart-top">
@@ -458,7 +474,7 @@ function renderCharts() {
       <button class="ghost more" data-cmenu="top" aria-label="Chart menu" aria-haspopup="menu">⋯</button>
     </div></div>`;
   $('#chartGrid').innerHTML = gridCharts(top).map((c) => `<div class="chart-mini" data-cshow="${esc(c.id)}">
-      <div class="head"><h4 title="${esc(chartTitle(c))}">${esc(chartTitle(c))}</h4>
+      <div class="head"><h4 title="${esc(chartTitle(c))}">${c.id === defId ? '★ ' : ''}${esc(chartTitle(c))}</h4>
         <button class="more" data-cmenu="${esc(c.id)}" aria-label="Chart menu" aria-haspopup="menu">⋯</button></div>
       <div class="body">${safeHtml(c, { mini: true })}</div></div>`).join('')
     + '<button class="chart-new" data-cnew>＋ New chart</button>';
@@ -481,7 +497,7 @@ function openChartMenu(key, anchor) {
   else {
     const grid = isTop ? [] : gridCharts(top), i = grid.findIndex((g) => g.id === c.id);
     html = (isTop ? '' : item('top', 'Show on top'))
-      + item('edit', 'Edit')
+      + (isSupportedChart(c) ? item('edit', 'Edit') : '')
       + (isDef ? '' : item('default', '★ Make default'))
       + (isTop ? '' : item('up', 'Move up', i <= 0 ? 'disabled' : '') + item('down', 'Move down', i >= grid.length - 1 ? 'disabled' : ''))
       + item('delete', 'Delete', 'class="danger-item"');

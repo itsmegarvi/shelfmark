@@ -96,3 +96,10 @@ test('chartHtml treats all-zero groups as empty', () => {
   assert.ok(chartHtml({ ...BUILTIN_CHART, groupBy: 'weekday', type: 'pie' }, zero, ACC.orange, { mini: true }).includes('No data'));
   assert.ok(chartHtml(BUILTIN_CHART, zero, []).includes('Nothing logged for this chart yet'));
 });
+
+test('chartHtml never draws a pie for month: it draws columns', () => {
+  const groups = [g('Jan', 3, '2026-01'), g('Feb', 5, '2026-02'), g('Mar', 2, '2026-03')];
+  const html = chartHtml({ ...BUILTIN_CHART, groupBy: 'month', type: 'pie' }, groups, ['#111', '#222'], {});
+  assert.ok(html.includes('class="chart"'));
+  assert.ok(!html.includes('class="slice"'));
+});

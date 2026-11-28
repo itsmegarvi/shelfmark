@@ -100,6 +100,12 @@ export const MEASURES = [['chapters', 'Chapters'], ['words', 'Words'], ['time', 
 export const GROUPS = [['novel', 'Novel'], ['source', 'Source'], ['tag', 'Tag'], ['status', 'Status'], ['author', 'Author'], ['rating', 'Rating'], ['month', 'Month'], ['weekday', 'Weekday']];
 export const BUILTIN_CHART = { id: null, name: '', nameEdited: false, measure: 'chapters', groupBy: 'novel', period: 'month', from: null, to: null, filters: { status: [], source: [], tag: [] }, type: 'bar' };
 
+// False for charts this version can't draw (values written by a newer version): callers refuse to render or edit them.
+export function isSupportedChart(c) {
+  const known = (list, k) => list.some(([id]) => id === k);
+  return !!c && known(MEASURES, c.measure) && known(GROUPS, c.groupBy) && known(PERIODS, c.period) && (c.type === 'bar' || c.type === 'pie');
+}
+
 // [from, to] for a spec's period. firstDay = earliest non-backfill log day (or null).
 export function rangeFor(spec, today, firstDay) {
   const d = parseDay(today);
@@ -160,7 +166,8 @@ function groupsOf(spec, n, l, statusLabel) {
     case 'author': { const a = n.author || 'Unknown'; return [{ key: a, label: a }]; }
     case 'rating': { const r = n.rating || 0; return [{ key: r, label: r ? '★'.repeat(r) : 'Unrated' }]; }
     case 'month': return [{ key: l.day.slice(0, 7) }];
-    default: return [{ key: WEEKDAYS[(parseDay(l.day).getDay() + 6) % 7] }];
+    case 'weekday': return [{ key: WEEKDAYS[(parseDay(l.day).getDay() + 6) % 7] }];
+    default: return []; // unknown split (e.g. written by a newer version): draw nothing rather than guess
   }
 }
 
@@ -287,7 +294,7 @@ const TAG_FOOTNOTE = 'Novels with several tags count once per tag.';
 export function chartHtml(spec, groups, colors, { mini = false } = {}) {
   if (!groups.some((g) => g.value > 0)) return mini ? '<div class="muted chart-empty">No data</div>' : '<div class="empty chart-empty">Nothing logged for this chart yet</div>';
   const fmt = (v) => formatValue(spec.measure, v);
-  if (spec.type === 'pie') return pieSvg(groups, colors, fmt, { mini, footnote: spec.groupBy === 'tag' ? TAG_FOOTNOTE : '' });
+  if (spec.type === 'pie' && spec.groupBy !== 'month') return pieSvg(groups, colors, fmt, { mini, footnote: spec.groupBy === 'tag' ? TAG_FOOTNOTE : '' });
   if (spec.groupBy === 'month' || spec.groupBy === 'weekday') return columnsSvg(groups, fmt, { mini });
   return hbars(groups.map((g) => [g.label, g.value]), fmt, { mini });
 }

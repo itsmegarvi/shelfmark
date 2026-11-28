@@ -322,7 +322,7 @@ dialog form { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
 
 /* chart customize sheet */
 .cc-body { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
-.cc-preview { background: var(--surface-2); border-radius: var(--radius); padding: 12px; margin-bottom: 12px; }
+.cc-preview { background: var(--surface-2); border-radius: var(--radius); padding: 12px; margin-bottom: 12px; position: sticky; top: 0; z-index: 1; max-height: 40dvh; overflow-y: auto; }
 .cc-label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 6px; }
 .cc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .cc-chips .chip { flex: none; }

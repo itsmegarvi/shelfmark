@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, rangeFor, chartName, periodLabel, BUILTIN_CHART, MEASURES, GROUPS, STARTER_CHARTS, seedStarters, liveCharts, effectiveDefault, nextOrder, mergeByUpdatedAt, filterOptions, distinctOrders } from '../stats.js';
+import { aggregate, rangeFor, chartName, periodLabel, BUILTIN_CHART, MEASURES, GROUPS, STARTER_CHARTS, seedStarters, liveCharts, effectiveDefault, nextOrder, mergeByUpdatedAt, filterOptions, distinctOrders, isSupportedChart } from '../stats.js';
 import { novel, log } from './fixtures.mjs';
 const T = '2026-11-28'; // a Saturday
 const A = novel({ id: 'a', title: 'The Ninth Archive', author: 'K. Vale', source: 'Royal Road', status: 'reading', rating: 5, tags: ['Fantasy', 'Romance'], wpc: 2000 });
@@ -185,3 +185,16 @@ test('distinctOrders renumbers only when neighbours tie', () => {
   const a = { id: 'a', order: 3 }, b = { id: 'b', order: 3 }, c = { id: 'c', order: 3 };
   assert.deepEqual(distinctOrders([a, b, c]).map(([x, o]) => [x.id, o]), [['b', 4], ['c', 5]]);
 });
+
+test('isSupportedChart rejects unknown measure, groupBy, period and type', () => {
+  assert.equal(isSupportedChart({ ...BUILTIN_CHART, measure: 'pages' }), false);
+  assert.equal(isSupportedChart({ ...BUILTIN_CHART, groupBy: 'genre' }), false);
+  assert.equal(isSupportedChart({ ...BUILTIN_CHART, period: 'quarter' }), false);
+  assert.equal(isSupportedChart({ ...BUILTIN_CHART, type: 'line' }), false);
+});
+test('isSupportedChart accepts the builtin and every starter chart', () => {
+  assert.equal(isSupportedChart(BUILTIN_CHART), true);
+  for (const c of STARTER_CHARTS) assert.equal(isSupportedChart(c), true, c.id);
+});
+test('aggregate with an unknown groupBy returns no groups', () =>
+  assert.deepEqual(agg({ groupBy: 'genre' }), []));
