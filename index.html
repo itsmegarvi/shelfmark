@@ -227,6 +227,35 @@
     </form>
   </dialog>
 
+  <!-- Customize chart -->
+  <dialog id="chartDialog" class="sheet" aria-label="Customize chart">
+    <div class="cc-body">
+      <div class="sheet-head">
+        <h2>Customize chart</h2>
+        <button type="button" class="ghost small" data-close>Close</button>
+      </div>
+      <div id="ccPreview" class="cc-preview"></div>
+      <label class="field">Name <input id="ccName" type="text" maxlength="80" autocomplete="off"></label>
+      <div class="cc-label">Count</div><div class="cc-chips" id="ccMeasure"></div>
+      <div class="cc-label">Split by</div><div class="cc-chips" id="ccGroup"></div>
+      <div class="cc-label">Period</div><div class="cc-chips" id="ccPeriod"></div>
+      <div class="custom-range" id="ccCustom" hidden>
+        <label>From <input id="ccFrom" type="date"></label>
+        <label>To <input id="ccTo" type="date"></label>
+      </div>
+      <div class="cc-label">Only include</div>
+      <details class="cc-filter" id="ccStatus"><summary></summary><div class="cc-chips"></div></details>
+      <details class="cc-filter" id="ccSource"><summary></summary><div class="cc-chips"></div></details>
+      <details class="cc-filter" id="ccTag"><summary></summary><div class="cc-chips"></div></details>
+      <div class="cc-label">Chart type</div><div class="cc-chips cc-seg" id="ccType"></div>
+      <div class="sheet-actions">
+        <span class="spacer"></span>
+        <button type="button" class="ghost" id="ccUpdate" hidden>Update</button>
+        <button type="button" class="primary" id="ccSaveNew">Save as new</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Streak calendar -->
   <dialog id="streakDialog" class="sheet" aria-label="Reading streak">
     <div class="sheet-head">

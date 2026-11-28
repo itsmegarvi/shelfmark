@@ -317,3 +317,18 @@ dialog form { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
 .chart-menu button:hover { background: var(--surface-2); }
 .chart-menu button:disabled { opacity: .35; }
 .chart-menu button.danger-item { color: var(--danger); }
+
+/* chart customize sheet */
+.cc-body { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+.cc-preview { background: var(--surface-2); border-radius: var(--radius); padding: 12px; margin-bottom: 12px; }
+.cc-label { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 12px 0 6px; }
+.cc-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.cc-chips .chip { flex: none; }
+.cc-chips .chip.active { background: var(--accent); color: var(--accent-ink); }
+.cc-seg { flex-wrap: nowrap; }
+.cc-seg .chip { flex: 1; text-align: center; }
+.cc-filter { border: 1px solid var(--line); border-radius: 12px; margin-bottom: 8px; }
+.cc-filter summary { padding: 10px 12px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.cc-filter[open] summary { border-bottom: 1px solid var(--line); }
+.cc-filter .cc-chips { padding: 10px 12px; }
+#chartDialog .sheet-actions { margin-top: 16px; }

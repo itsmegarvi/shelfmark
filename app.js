@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt } from './stats.js';
+import { toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
 const CFG_KEY = 'shelfmark:fbconfig';
@@ -364,7 +364,65 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeQuick
 let chartTopId = null;
 const chartCtx = () => ({ novels: novels(), logs: logs(), defaultWpc: state.settings.defaultWpc || 2000, today: dayStr(), statusLabel: STATUS_LABEL });
 const chartColors = () => piePalette(ACCENTS, state.settings.accent || 'orange', darkMQ.matches);
-const openChartEditor = (chart) => toast('Customize arrives in the next step');
+// Customize sheet: edits a draft copy; nothing is stored until Save as new / Update.
+let ccDraft = null, ccEditingId = null;
+const ccChips = (items, isOn, attr) => items.map(([k, l]) => `<button type="button" class="chip ${isOn(k) ? 'active' : ''}" ${attr}="${esc(k)}">${esc(l)}</button>`).join('');
+function ccRender({ keepName } = {}) {
+  const d = ccDraft, dlg = $('#chartDialog');
+  if (!d.nameEdited && !keepName) $('#ccName').value = chartName(d, dayStr());
+  $('#ccPreview').innerHTML = chartHtml(d, aggregate(d, chartCtx()), chartColors());
+  $('#ccMeasure').innerHTML = ccChips(MEASURES, (k) => d.measure === k, 'data-v');
+  $('#ccGroup').innerHTML = ccChips(GROUPS, (k) => d.groupBy === k, 'data-v');
+  $('#ccPeriod').innerHTML = ccChips(PERIODS, (k) => d.period === k, 'data-v');
+  $('#ccType').innerHTML = ccChips([['bar', 'Bar'], ['pie', 'Pie']], (k) => d.type === k, 'data-v');
+  $('#ccCustom').hidden = d.period !== 'custom';
+  const tags = collectTags(novels());
+  const sets = { status: STATUSES, source: state.settings.sources.map((s) => [s, s]), tag: tags.map((t) => [t, t]) };
+  for (const [key, label] of [['status', 'Status'], ['source', 'Source'], ['tag', 'Tag']]) {
+    const box = $('#cc' + label, dlg), sel = d.filters[key] || [];
+    $('summary', box).textContent = `${label}: ${sel.length ? sel.length + ' selected' : 'any'}`;
+    $('.cc-chips', box).innerHTML = sets[key].length ? ccChips(sets[key], (k) => sel.includes(k), 'data-v') : '<span class="muted">No tags yet</span>';
+  }
+}
+function openChartEditor(chart) {
+  ccDraft = structuredClone(chart || BUILTIN_CHART);
+  ccDraft.filters = { status: [], source: [], tag: [], ...(ccDraft.filters || {}) };
+  ccEditingId = chart?.id && state.charts[chart.id] && !state.charts[chart.id].deleted ? chart.id : null;
+  $('#ccName').value = ccDraft.nameEdited ? ccDraft.name : '';
+  $('#ccFrom').value = ccDraft.from || ''; $('#ccTo').value = ccDraft.to || '';
+  $('#ccUpdate').hidden = !ccEditingId;
+  ccRender();
+  $('#chartDialog').showModal();
+}
+function ccSave(id, base, over) {
+  const name = ccDraft.nameEdited ? ccDraft.name.trim() : chartName(ccDraft, dayStr());
+  put('charts', { ...base, ...ccDraft, ...over, id, name });
+  chartTopId = id;
+  $('#chartDialog').close();
+  renderCharts();
+}
+$('#chartDialog').addEventListener('click', (e) => {
+  const chip = e.target.closest('[data-v]');
+  if (chip) {
+    const v = chip.dataset.v, box = chip.closest('[id]'), d = ccDraft;
+    const fkey = { ccStatus: 'status', ccSource: 'source', ccTag: 'tag' }[box.id];
+    if (fkey) d.filters[fkey] = toggleIn(d.filters[fkey], v);
+    else if (box.id === 'ccMeasure') d.measure = v;
+    else if (box.id === 'ccGroup') d.groupBy = v;
+    else if (box.id === 'ccPeriod') d.period = v;
+    else if (box.id === 'ccType') d.type = v;
+    return ccRender();
+  }
+  if (e.target.closest('#ccSaveNew')) return ccSave(newId(), {}, { order: nextOrder(state.charts), createdAt: Date.now(), deleted: false });
+  if (e.target.closest('#ccUpdate')) return ccSave(ccEditingId, state.charts[ccEditingId], {});
+});
+$('#ccName').addEventListener('input', (e) => {
+  const v = e.target.value.trim();
+  ccDraft.nameEdited = !!v; ccDraft.name = e.target.value;
+  ccRender({ keepName: !!v });
+});
+$('#ccFrom').addEventListener('change', (e) => { ccDraft.from = e.target.value || null; ccRender(); });
+$('#ccTo').addEventListener('change', (e) => { ccDraft.to = e.target.value || null; ccRender(); });
 // Default after a delete: what effectiveDefault's fallback would pick from the remaining live charts.
 const defaultIdAfterDelete = () => liveCharts(state.charts)[0]?.id ?? null;
 const chartTitle = (c) => c.name || chartName(c);

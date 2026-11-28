@@ -321,3 +321,7 @@ export function mergeByUpdatedAt(target, incoming = []) {
   }
   return replaced;
 }
+
+// Chart editor helpers: toggle a value in a filter list; all distinct tags (sorted) across novels.
+export const toggleIn = (arr, v) => ((arr || []).includes(v) ? arr.filter((x) => x !== v) : [...(arr || []), v]);
+export const collectTags = (novels) => [...new Set(novels.flatMap((n) => n.tags || []))].sort((a, b) => a.localeCompare(b));
