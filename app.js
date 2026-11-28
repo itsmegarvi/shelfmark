@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { perDayReading, readingDays } from './essays.js';
+import { perDayReading, readingDays, normUrl, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -175,7 +175,7 @@ function show(view) {
 }
 $$('.tabbar button').forEach((b) => b.addEventListener('click', () => show(b.dataset.view)));
 document.addEventListener('click', (e) => {
-  if (e.target.closest('[data-action="add"]')) openNovel();
+  if (e.target.closest('[data-action="add"]')) addForSide();
   if (e.target.closest('[data-close]')) e.target.closest('dialog').close();
 });
 $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
@@ -197,6 +197,19 @@ function toast(msg, action) {
 
 /* ---------------- Library ---------------- */
 const lib = { status: 'reading', source: 'all', q: '', sort: 'updated' };
+let libSide = (() => { try { return localStorage.getItem('shelfmark:libSide') === 'essays' ? 'essays' : 'novels'; } catch { return 'novels'; } })();
+let essayChip = 'toread';
+function setLibSide(side) {
+  libSide = side === 'essays' ? 'essays' : 'novels';
+  try { localStorage.setItem('shelfmark:libSide', libSide); } catch {}
+  renderLibrary();
+}
+// The + button (and the empty-state buttons) add whatever the current side shows.
+function addForSide() {
+  if (libSide === 'essays') openEssay(null);
+  else openNovel();
+}
+$('#libSwitch').addEventListener('click', (e) => { const b = e.target.closest('[data-side]'); if (b) setLibSide(b.dataset.side); });
 $('#search').addEventListener('input', (e) => { lib.q = e.target.value.trim().toLowerCase(); renderLibrary(); });
 $('#sort').addEventListener('change', (e) => { lib.sort = e.target.value; renderLibrary(); });
 
@@ -248,6 +261,15 @@ $('#streakBody').addEventListener('click', (e) => {
 });
 
 function renderLibrary() {
+  const ess = libSide === 'essays';
+  $$('#libSwitch button').forEach((b) => { const on = b.dataset.side === libSide; b.classList.toggle('active', on); b.setAttribute('aria-pressed', String(on)); });
+  $('#novelsPane').hidden = ess;
+  $('#essaysPane').hidden = !ess;
+  $('#streakCard').hidden = ess;
+  $('#sort').hidden = ess;
+  $('#search').placeholder = ess ? 'Search title, author, site, tag, highlight…' : 'Search title, author, tag…';
+  $('#fab').setAttribute('aria-label', ess ? 'Add essay' : 'Add novel');
+  if (ess) return renderEssays();
   renderStreakCard();
   const all = novels();
   const statusCounts = { all: all.length };
@@ -753,6 +775,209 @@ $('#deleteNovel').addEventListener('click', () => {
   deleteNovel(id);
   nd.close();
   toast('Deleted');
+});
+
+/* ---------------- Essays ---------------- */
+const liveEssays = () => Object.values(state.essays).filter((e) => !e.deleted);
+const liveHighlights = () => Object.values(state.highlights).filter((h) => !h.deleted);
+const ESSAY_CHIPS = [['toread', 'To read'], ['read', 'Read'], ['fav', '★ Favourites'], ['highlights', 'Highlights']];
+const ESSAY_EMPTY = {
+  toread: 'Nothing to read yet. Tap + to save an essay.',
+  read: 'Essays you finish show up here.',
+  fav: 'Star an essay to keep it here.',
+  highlights: 'Select a passage in Chrome, tap Share → Shelfmark, and it lands here. You can also add highlights inside any essay.',
+};
+function renderEssays() {
+  // Opening the Essays side by any route counts as discovering it (once; not on every render).
+  if (!state.settings.essaysIntroSeen) { putSettings({ essaysIntroSeen: true }); return; }
+  const all = liveEssays(), hls = liveHighlights();
+  const counts = { toread: all.filter((e) => e.status !== 'read').length, highlights: hls.length };
+  $('#essayChips').innerHTML = ESSAY_CHIPS.map(([k, label]) =>
+    `<button class="chip ${essayChip === k ? 'active' : ''}" data-chip="${k}">${label}${k in counts ? `<span class="n">${counts[k]}</span>` : ''}</button>`).join('');
+  const none = !all.length && !hls.length;
+  const hl = essayChip === 'highlights';
+  $('#essayEmpty').hidden = !none;
+  $('#essayList').hidden = none || hl;
+  $('#highlightList').hidden = none || !hl;
+  if (none) return;
+  const textsOf = {};
+  for (const h of hls) if (h.essayId) (textsOf[h.essayId] ||= []).push(h.text || '');
+  if (hl) {
+    const shown = hls.filter((h) => !lib.q || [h.text, h.note, state.essays[h.essayId]?.title].join(' ').toLowerCase().includes(lib.q))
+      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    // Placeholder rows: the real Highlights view replaces this.
+    $('#highlightList').innerHTML = shown.length ? shown.map((h) => `<li class="essay-card"><div class="essay-main">${esc(h.text)}</div></li>`).join('')
+      : `<li class="empty">${esc(hls.length ? 'Nothing here for that search.' : ESSAY_EMPTY.highlights)}</li>`;
+    return;
+  }
+  const inChip = all.filter((e) => (essayChip === 'toread' ? e.status !== 'read' : essayChip === 'read' ? e.status === 'read' : e.fav));
+  const list = sortEssays(inChip.filter((e) => essayMatches(e, lib.q, textsOf[e.id])), essayChip);
+  $('#essayList').innerHTML = list.length ? list.map(essayCard).join('')
+    : `<li class="empty">${esc(lib.q && inChip.length ? 'Nothing here for that search.' : ESSAY_EMPTY[essayChip])}</li>`;
+}
+function essayCard(e) {
+  const min = readMinutes(e.words);
+  const meta = [e.author, e.site, e.words > 0 ? `${num(e.words)} words` : '', min ? `${min} min` : ''].filter(Boolean).map(esc).join(' · ');
+  return `<li class="essay-card" data-id="${e.id}">
+    <div class="essay-main" data-eopen="${e.id}">
+      <h3 class="novel-title">${esc(e.title)}</h3>
+      ${meta ? `<div class="novel-meta">${meta}</div>` : ''}
+    </div>
+    <button class="essay-star" data-fav="${e.id}" aria-pressed="${!!e.fav}" aria-label="${e.fav ? 'Remove from favourites' : 'Add to favourites'}">${e.fav ? '★' : '☆'}</button>
+    ${e.status === 'read' ? '' : `<div class="essay-foot"><button class="ghost small" data-read="${e.id}">✓ Read</button></div>`}
+  </li>`;
+}
+$('#essayChips').addEventListener('click', (e) => {
+  const c = e.target.closest('[data-chip]');
+  if (c) { essayChip = c.dataset.chip; renderLibrary(); }
+});
+$('#essayList').addEventListener('click', (e) => {
+  const fav = e.target.closest('[data-fav]');
+  if (fav) return toggleFav(fav.dataset.fav);
+  const rd = e.target.closest('[data-read]');
+  if (rd) return markRead(rd.dataset.read);
+  const op = e.target.closest('[data-eopen]');
+  if (op) openEssay(op.dataset.eopen);
+});
+
+function markRead(id, day = dayStr()) {
+  const e = state.essays[id];
+  if (!e || e.deleted) return;
+  const before = { status: e.status, readDay: e.readDay };
+  put('essays', { ...e, status: 'read', readDay: day });
+  toast(`Marked read · ${e.title}`, { label: 'Undo', fn: () => put('essays', { ...state.essays[id], ...before }) });
+}
+function toggleFav(id) {
+  const e = state.essays[id];
+  if (!e || e.deleted) return;
+  put('essays', { ...e, fav: !e.fav, favAt: e.fav ? null : Date.now() });
+}
+function deleteEssay(id) {
+  const e = state.essays[id];
+  if (!e || e.deleted) return;
+  const unlinked = unlinkHighlights(Object.values(state.highlights), id);
+  const ids = unlinked.map((h) => h.id);
+  unlinked.forEach((h) => put('highlights', h, { silent: true }));
+  put('essays', { ...e, deleted: true });
+  toast('Essay deleted', {
+    label: 'Undo',
+    fn: () => {
+      relinkHighlights(Object.values(state.highlights), ids, id).forEach((h) => put('highlights', h, { silent: true }));
+      const { deleted, ...rest } = state.essays[id];
+      put('essays', rest);
+    },
+  });
+}
+
+const ed = $('#essayDialog');
+const ef = $('#essayForm');
+const hostOf = (u) => { try { return new URL(u).host.toLowerCase().replace(/^www\./, ''); } catch { return ''; } };
+const isHttp = (u) => /^https?:\/\//i.test(u.trim());
+function setEssayFav(on) {
+  const b = $('#essayFav');
+  b.setAttribute('aria-pressed', String(on));
+  b.textContent = on ? '★' : '☆';
+  b.setAttribute('aria-label', on ? 'Remove from favourites' : 'Add to favourites');
+}
+function updateEssayLinks() {
+  const u = ef.url.value.trim();
+  $('#essayFetch').hidden = !(fetcher() && isHttp(u));
+  const a = $('#essayOpen');
+  a.hidden = !isHttp(u);
+  if (isHttp(u)) a.href = u; else a.removeAttribute('href');
+}
+function updateEssayReadRow() {
+  const read = ef.status.value === 'read';
+  $('#essayReadDayRow').hidden = !read;
+  if (read && !ef.readDay.value) ef.readDay.value = dayStr();
+}
+function openEssay(id) {
+  const e = id ? state.essays[id] : null;
+  ef.reset();
+  $('#essayDialogTitle').textContent = e ? 'Edit essay' : 'Add essay';
+  $('#deleteEssay').hidden = !e;
+  ef.id.value = e?.id || '';
+  ef.url.value = e?.url || '';
+  ef.title.value = e?.title || '';
+  ef.author.value = e?.author || '';
+  ef.site.value = e?.site || '';
+  ef.words.value = e?.words ?? '';
+  ef.status.value = e?.status || 'toread';
+  ef.readDay.value = e?.readDay || '';
+  ef.readDay.max = dayStr();
+  ef.tags.value = (e?.tags || []).join(', ');
+  ef.notes.value = e?.notes || '';
+  setEssayFav(!!e?.fav);
+  $('#essayFetchStatus').textContent = '';
+  updateEssayReadRow();
+  updateEssayLinks();
+  if (!ed.open) ed.showModal();
+  if (!e) ef.url.focus();
+}
+ef.url.addEventListener('input', updateEssayLinks);
+ef.status.addEventListener('change', updateEssayReadRow);
+$('#essayFav').addEventListener('click', () => setEssayFav($('#essayFav').getAttribute('aria-pressed') !== 'true'));
+let essayFetching = false;
+$('#essayFetch').addEventListener('click', async () => {
+  if (essayFetching) return;
+  const url = ef.url.value.trim(), st = $('#essayFetchStatus'), btn = $('#essayFetch');
+  if (!fetcher()) { st.textContent = 'Add your Worker URL first: Settings → Auto-fetch → Fetcher URL → Save.'; return; }
+  essayFetching = true; btn.disabled = true;
+  try {
+    st.textContent = 'Reading page…';
+    const m = await fetchJson('/meta?url=' + encodeURIComponent(url));
+    if (m.title && !ef.title.value.trim()) ef.title.value = m.title;
+    if (m.author && !ef.author.value.trim()) ef.author.value = m.author;
+    if (!ef.site.value.trim()) ef.site.value = hostOf(url) || m.source || '';
+    st.textContent = 'Counting words…';
+    try {
+      const w = await fetchJson('/words?u=' + encodeURIComponent(url));
+      const n = w.counts?.[0];
+      if (n > 0 && !ef.words.value.trim()) ef.words.value = n;
+      st.textContent = n > 0 ? `Done · ${num(n)} words.` : 'Got the details, but couldn\'t count words: type them in if you want a time estimate.';
+    } catch { st.textContent = 'Got the details, but couldn\'t count words: type them in if you want a time estimate.'; }
+  } catch (err) {
+    st.textContent = 'Fetch failed: ' + err.message;
+  } finally { essayFetching = false; btn.disabled = false; }
+});
+function saveEssay() {
+  const id = ef.id.value;
+  const prev = id ? state.essays[id] : null;
+  const url = ef.url.value.trim();
+  const title = ef.title.value.trim() || url;
+  if (!title) return ef.title.focus();
+  const key = normUrl(url);
+  const dupe = key && liveEssays().find((x) => x.id !== id && normUrl(x.url) === key);
+  if (dupe) {
+    ed.close();
+    openEssay(dupe.id);
+    toast('Already saved');
+    return;
+  }
+  const words = int(ef.words.value);
+  const read = ef.status.value === 'read';
+  const fav = $('#essayFav').getAttribute('aria-pressed') === 'true';
+  const data = {
+    url, title, author: ef.author.value.trim(), site: ef.site.value.trim() || hostOf(url),
+    words: words > 0 ? words : null,
+    tags: ef.tags.value.split(',').map((t) => t.trim()).filter(Boolean),
+    notes: ef.notes.value.trim(),
+    status: read ? 'read' : 'toread',
+    readDay: read ? (ef.readDay.value || dayStr()) : null,
+    fav, favAt: fav ? (prev?.favAt || Date.now()) : null,
+  };
+  const rec = prev ? { ...prev, ...data } : { ...newEssay(data), ...data, id: newId() };
+  ed.close();
+  if (!prev && essayChip !== 'fav') essayChip = rec.status;
+  put('essays', rec);
+  toast(prev ? 'Saved' : 'Essay saved');
+}
+ef.addEventListener('submit', (e) => { e.preventDefault(); saveEssay(); });
+$('#deleteEssay').addEventListener('click', () => {
+  const id = ef.id.value;
+  if (!id) return;
+  ed.close();
+  deleteEssay(id);
 });
 
 /* ---------------- Log dialog ---------------- */

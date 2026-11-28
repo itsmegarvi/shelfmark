@@ -26,6 +26,10 @@
   <main>
     <!-- LIBRARY -->
     <section id="view-library" class="view active">
+      <div id="libSwitch" class="lib-switch" role="group" aria-label="Library">
+        <button type="button" data-side="novels" aria-pressed="true">Novels</button>
+        <button type="button" data-side="essays" aria-pressed="false">Essays</button>
+      </div>
       <button id="streakCard" class="streak-card hidden" type="button"></button>
       <div class="lib-tools">
         <input id="search" type="search" placeholder="Search title, author, tag…" autocomplete="off">
@@ -36,12 +40,25 @@
           <option value="rating">Rating</option>
         </select>
       </div>
-      <div id="statusChips" class="chips"></div>
-      <div id="sourceChips" class="chips subtle"></div>
-      <ul id="novelList" class="novel-list"></ul>
-      <div id="emptyLib" class="empty hidden">
-        <p>Your shelf is empty.</p>
-        <button class="primary" data-action="add">Add your first novel</button>
+      <div id="novelsPane">
+        <div id="statusChips" class="chips"></div>
+        <div id="sourceChips" class="chips subtle"></div>
+        <ul id="novelList" class="novel-list"></ul>
+        <div id="emptyLib" class="empty hidden">
+          <p>Your shelf is empty.</p>
+          <button class="primary" data-action="add">Add your first novel</button>
+        </div>
+      </div>
+      <div id="essaysPane" hidden>
+        <div id="essayChips" class="chips"></div>
+        <ul id="essayList" class="novel-list"></ul>
+        <ul id="highlightList" class="novel-list" hidden></ul>
+        <div id="essayEmpty" class="empty essay-empty" hidden>
+          <p>Tap <b>+</b> and paste a link. Shelfmark fills in the title and length if Auto-fetch is set up.</p>
+          <p>Reading in Chrome on Android? Tap <b>Share → Shelfmark</b> to save the page, or select text and share it to keep a highlight.</p>
+          <p class="tiny">Install Shelfmark to your home screen first.</p>
+          <button class="primary" data-action="add">+ Add your first essay</button>
+        </div>
       </div>
     </section>
 
@@ -194,6 +211,47 @@
       <p class="hint" id="backfillHint"></p>
       <div class="sheet-actions">
         <button type="button" id="deleteNovel" class="danger ghost hidden">Delete</button>
+        <span class="spacer"></span>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Essay editor -->
+  <dialog id="essayDialog" class="sheet">
+    <form id="essayForm" method="dialog">
+      <div class="sheet-head">
+        <h2 id="essayDialogTitle">Add essay</h2>
+        <button type="button" class="ghost small" data-close>Close</button>
+      </div>
+      <input type="hidden" name="id">
+      <label class="field">Link
+        <input name="url" type="url" placeholder="https://…" inputmode="url" autocomplete="off">
+      </label>
+      <div class="row gap wrap" style="margin-bottom:12px">
+        <button type="button" id="essayFetch" class="ghost small" hidden>⤓ Fetch info</button>
+        <a id="essayOpen" class="link-out" target="_blank" rel="noopener" hidden>Open link ↗</a>
+      </div>
+      <p class="hint" id="essayFetchStatus"></p>
+      <label class="field">Title*
+        <input name="title" autocomplete="off">
+      </label>
+      <div class="grid2">
+        <label class="field">Author <input name="author" autocomplete="off"></label>
+        <label class="field">Site <input name="site" autocomplete="off" placeholder="from the link"></label>
+      </div>
+      <div class="grid2">
+        <label class="field">Words <input name="words" type="number" min="0" step="1" inputmode="numeric" placeholder="optional"></label>
+        <label class="field">Status
+          <select name="status"><option value="toread">To read</option><option value="read">Read</option></select>
+        </label>
+      </div>
+      <label class="field" id="essayReadDayRow" hidden>Read on <input name="readDay" type="date"></label>
+      <label class="field">Tags <span class="muted">(comma separated)</span> <input name="tags" autocomplete="off" placeholder="attention, craft"></label>
+      <label class="field">Notes <textarea name="notes" rows="3"></textarea></label>
+      <div class="sheet-actions">
+        <button type="button" id="deleteEssay" class="danger ghost" hidden>Delete</button>
+        <button type="button" id="essayFav" class="ghost" aria-pressed="false" aria-label="Favourite">☆</button>
         <span class="spacer"></span>
         <button type="submit" class="primary">Save</button>
       </div>

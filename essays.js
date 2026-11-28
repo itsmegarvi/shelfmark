@@ -70,3 +70,15 @@ export const perDayReading = (logs, essays, wpcOf) => {
 
 // 1 when the day has a net chapter or an essay read, else 0. Feeds streakInfo / weekStrip.
 export const readingDays = (rich) => Object.fromEntries(Object.entries(rich).map(([d, v]) => [d, v.chapters > 0 || v.essays > 0 ? 1 : 0]));
+
+// Minutes to read at 250 wpm, rounded up; null when the length is unknown.
+export const readMinutes = (words) => (words > 0 ? Math.ceil(words / 250) : null);
+
+// Search on the Essays side. q is already lower-cased; texts are the essay's highlight texts.
+export const essayMatches = (e, q, texts = []) => !q
+  || [e.title, e.author, e.site, ...(e.tags || []), ...texts].join(' ').toLowerCase().includes(q);
+
+// Newest first: by readDay on the Read chip, by addedAt otherwise. Returns a new array.
+export const sortEssays = (list, chip) => [...list].sort(chip === 'read'
+  ? (a, b) => String(b.readDay || '').localeCompare(String(a.readDay || '')) || (b.addedAt || 0) - (a.addedAt || 0)
+  : (a, b) => (b.addedAt || 0) - (a.addedAt || 0));

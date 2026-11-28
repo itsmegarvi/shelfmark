@@ -115,3 +115,27 @@ test('no essays: reading days equal chapter days', () => {
   const old = perDayChapters(logs);
   for (const d of Object.keys(old)) assert.equal(rd[d] || 0, old[d] > 0 ? 1 : 0, d);
 });
+
+import { readMinutes, essayMatches, sortEssays } from '../essays.js';
+test('readMinutes: ceil(words/250), null when unknown', () => {
+  assert.equal(readMinutes(3400), 14);
+  assert.equal(readMinutes(250), 1);
+  assert.equal(readMinutes(251), 2);
+  assert.equal(readMinutes(null), null);
+  assert.equal(readMinutes(0), null);
+});
+test('essayMatches: title, author, site, tags, highlight text; empty query matches', () => {
+  const e = { title: 'Notes on Attention', author: 'M. Ortiz', site: 'essays.example', tags: ['focus'] };
+  for (const q of ['attention', 'ortiz', 'essays.ex', 'focus', 'lantern']) assert.ok(essayMatches(e, q, ['A Lantern lit']), q);
+  assert.ok(!essayMatches(e, 'zzz', ['a lantern']));
+  assert.ok(essayMatches(e, '', []));
+  assert.ok(essayMatches({ title: 'x' }, 'x', []));
+});
+test('sortEssays: read by readDay desc, others by addedAt desc; input untouched', () => {
+  const a = { id: 'a', addedAt: 1, readDay: '2026-11-01' }, b = { id: 'b', addedAt: 3, readDay: '2026-10-01' }, c = { id: 'c', addedAt: 2, readDay: '2026-11-20' };
+  const list = [a, b, c];
+  assert.deepEqual(sortEssays(list, 'toread').map((x) => x.id), ['b', 'c', 'a']);
+  assert.deepEqual(sortEssays(list, 'fav').map((x) => x.id), ['b', 'c', 'a']);
+  assert.deepEqual(sortEssays(list, 'read').map((x) => x.id), ['c', 'a', 'b']);
+  assert.deepEqual(list.map((x) => x.id), ['a', 'b', 'c']);
+});
