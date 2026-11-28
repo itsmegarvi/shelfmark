@@ -31,6 +31,8 @@ export const parseShare = ({ title, text, url } = {}) => {
   return { kind: 'none', url: null, text: '', title: t };
 };
 
+import { dayStr } from './stats.js';
+
 const live = (o) => !o.deleted;
 
 // What to do with a parsed share, given the current essays: a pure decision, the DOM flow just executes it.
@@ -100,3 +102,20 @@ export const highlightMatches = (h, q, essayTitle = '') => !q
 
 // Newest first. Returns a new array.
 export const sortHighlights = (list) => [...list].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+
+// Essay side of the Recap for the inclusive day range [from, to]. read: newest readDay first.
+export const essayRecap = (essays, highlights, from, to) => {
+  const inR = (d) => d >= from && d <= to;
+  const read = essays.filter((e) => live(e) && e.status === 'read' && e.readDay && inR(e.readDay))
+    .sort((a, b) => b.readDay.localeCompare(a.readDay) || (b.addedAt || 0) - (a.addedAt || 0));
+  const bySite = {}, tags = {};
+  let words = 0;
+  for (const e of read) {
+    words += e.words || 0;
+    if (e.site) bySite[e.site] = (bySite[e.site] || 0) + (e.words || 0);
+    for (const t of e.tags || []) tags[t] = (tags[t] || 0) + 1;
+  }
+  const favAdded = essays.filter((e) => live(e) && e.favAt && inR(dayStr(new Date(e.favAt)))).length;
+  const highlightsSaved = highlights.filter((h) => live(h) && h.createdAt && inR(dayStr(new Date(h.createdAt)))).length;
+  return { read, count: read.length, words, favAdded, highlightsSaved, bySite, tags };
+};

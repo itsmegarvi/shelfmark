@@ -319,11 +319,11 @@ export function pieSvg(groups, colors, fmt, { mini = false, footnote = '' } = {}
   return `${svg}<ul class="pie-legend">${legend}</ul>${footnote ? `<p class="hint">${esc(footnote)}</p>` : ''}`;
 }
 
-const TAG_FOOTNOTE = 'Novels with several tags count once per tag.';
-export function chartHtml(spec, groups, colors, { mini = false } = {}) {
+const TAG_FOOTNOTE = (titles) => `${titles ? 'Titles' : 'Novels'} with several tags count once per tag.`;
+export function chartHtml(spec, groups, colors, { mini = false, titles = false } = {}) {
   if (!groups.some((g) => g.value > 0)) return mini ? '<div class="muted chart-empty">No data</div>' : '<div class="empty chart-empty">Nothing logged for this chart yet</div>';
   const fmt = (v) => formatValue(spec.measure, v);
-  if (spec.type === 'pie' && spec.groupBy !== 'month') return pieSvg(groups, colors, fmt, { mini, footnote: spec.groupBy === 'tag' ? TAG_FOOTNOTE : '' });
+  if (spec.type === 'pie' && spec.groupBy !== 'month') return pieSvg(groups, colors, fmt, { mini, footnote: spec.groupBy === 'tag' ? TAG_FOOTNOTE(titles) : '' });
   if (spec.groupBy === 'month' || spec.groupBy === 'weekday') return columnsSvg(groups, fmt, { mini });
   return hbars(groups.map((g) => [g.label, g.value]), fmt, { mini });
 }

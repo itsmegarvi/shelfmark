@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { perDayReading, readingDays, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights } from './essays.js';
+import { perDayReading, readingDays, essayRecap, normUrl, parseShare, planShare, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -401,26 +401,57 @@ document.addEventListener('click', (e) => { if (!e.target.closest('.quick-menu, 
 window.addEventListener('scroll', closeQuickMenu, { passive: true });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeQuickMenu(); });
 
+/* ---------------- Scope switch (Recap + Charts) ---------------- */
+let scope = (() => { try { const v = localStorage.getItem('shelfmark:scope'); return v === 'novels' || v === 'essays' ? v : 'all'; } catch { return 'all'; } })();
+const liveEssays = () => Object.values(state.essays || {}).filter((e) => !e.deleted);
+const hasEssays = () => liveEssays().length > 0;
+const effScope = () => (hasEssays() ? scope : 'novels'); // with no essays the feature is invisible
+const titlesOn = () => effScope() !== 'novels'; // Titles / Title labels
+function renderScopeSwitch() {
+  const on = hasEssays(), cur = effScope();
+  $$('.scope-switch').forEach((box) => {
+    box.classList.toggle('hidden', !on);
+    $$('button', box).forEach((b) => { const a = b.dataset.scope === cur; b.classList.toggle('active', a); b.setAttribute('aria-pressed', String(a)); });
+  });
+}
+$$('.scope-switch').forEach((box) => box.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-scope]');
+  if (!b) return;
+  scope = b.dataset.scope;
+  try { localStorage.setItem('shelfmark:scope', scope); } catch {}
+  if (currentView === 'recap') renderRecap(); else if (currentView === 'charts') renderCharts();
+}));
+
 /* ---------------- Charts ---------------- */
 let chartTopId = null;
-const chartCtx = () => ({ novels: novels(), logs: logs(), defaultWpc: state.settings.defaultWpc || 2000, today: dayStr(), statusLabel: STATUS_LABEL });
+const chartCtx = () => ({ novels: novels(), logs: logs(), defaultWpc: state.settings.defaultWpc || 2000, today: dayStr(), statusLabel: STATUS_LABEL, scope: effScope(), essays: liveEssays() });
+// One chart's markup. A Type chart needs the All scope; failures never take the screen down.
+function safeChartHtml(c, ctx, colors, opts) {
+  const note = (msg) => (opts?.mini ? `<div class="muted chart-empty">${msg}</div>` : `<div class="empty chart-empty">${msg}</div>`);
+  if (!isSupportedChart(c)) return note('Needs a newer version of Shelfmark');
+  if (c.groupBy === 'type' && ctx.scope !== 'all') return note('Switch to All to see this chart');
+  try { return chartHtml(c, aggregate(c, ctx), colors, { ...opts, titles: titlesOn() }); }
+  catch (err) { console.error('chart render failed', c.id, err); return note("Couldn't draw this chart"); }
+}
 const chartColors = () => piePalette(ACCENTS, state.settings.accent || 'orange', darkMQ.matches);
 // Customize sheet: edits a draft copy; nothing is stored until Save as new / Update.
 let ccDraft = null, ccEditingId = null;
 const ccChips = (items, isOn, attr) => items.map(([k, l]) => `<button type="button" class="chip ${isOn(k) ? 'active' : ''}" ${attr}="${esc(k)}">${esc(l)}</button>`).join('');
 function ccRender({ keepName } = {}) {
   const d = ccDraft, dlg = $('#chartDialog');
-  if (!d.nameEdited && !keepName) $('#ccName').value = chartName(d, dayStr());
-  $('#ccPreview').innerHTML = chartHtml(d, aggregate(d, chartCtx()), chartColors());
-  $('#ccMeasure').innerHTML = ccChips(MEASURES, (k) => d.measure === k, 'data-v');
-  $('#ccGroup').innerHTML = ccChips(GROUPS, (k) => d.groupBy === k, 'data-v');
+  if (!d.nameEdited && !keepName) $('#ccName').value = chartName(d, dayStr(), { titles: titlesOn() });
+  $('#ccPreview').innerHTML = safeChartHtml(d, chartCtx(), chartColors());
+  const ti = titlesOn();
+  $('#ccMeasure').innerHTML = ccChips(MEASURES.map(([k, l]) => [k, ti && k === 'novels' ? 'Titles' : l]), (k) => d.measure === k, 'data-v');
+  // Type only splits the All scope; keep it listed if this chart already uses it
+  $('#ccGroup').innerHTML = ccChips(GROUPS.filter(([k]) => k !== 'type' || effScope() === 'all' || d.groupBy === 'type').map(([k, l]) => [k, ti && k === 'novel' ? 'Title' : l]), (k) => d.groupBy === k, 'data-v');
   $('#ccPeriod').innerHTML = ccChips(PERIODS, (k) => d.period === k, 'data-v');
   $('#ccType').innerHTML = ccChips([['bar', 'Bar'], ['pie', 'Pie']], (k) => d.type === k, 'data-v');
   const pieChip = $('#ccType [data-v="pie"]'); // Month always draws columns, so Pie isn't offered for it
   if (pieChip) { pieChip.disabled = d.groupBy === 'month'; pieChip.title = pieChip.disabled ? 'Month is always drawn as columns' : ''; }
   $('#ccCustom').hidden = d.period !== 'custom';
   const tags = collectTags(novels());
-  const sets = { status: STATUSES, source: state.settings.sources.map((s) => [s, s]), tag: tags.map((t) => [t, t]) };
+  const sets = { status: titlesOn() ? [...STATUSES, ['essay', 'Essay']] : STATUSES, source: state.settings.sources.map((s) => [s, s]), tag: tags.map((t) => [t, t]) };
   for (const [key, label] of [['status', 'Status'], ['source', 'Source'], ['tag', 'Tag']]) {
     const box = $('#cc' + label, dlg), sel = d.filters[key] || [];
     $('summary', box).textContent = `${label}: ${sel.length ? sel.length + ' selected' : 'any'}`;
@@ -488,7 +519,7 @@ $('#ccFrom').addEventListener('change', (e) => { ccDraft.from = e.target.value |
 $('#ccTo').addEventListener('change', (e) => { ccDraft.to = e.target.value || null; ccRender(); });
 // Default after a delete: what effectiveDefault's fallback would pick from the remaining live charts.
 const defaultIdAfterDelete = () => liveCharts(state.charts)[0]?.id ?? null;
-const chartTitle = (c) => c.name || chartName(c);
+const chartTitle = (c) => (titlesOn() && !c.nameEdited ? chartName(c, dayStr(), { titles: true }) : c.name || chartName(c));
 function topChart() {
   const t = chartTopId && state.charts[chartTopId];
   return t && !t.deleted ? t : effectiveDefault(state.charts, state.settings);
@@ -498,12 +529,8 @@ function gridCharts(top) { return liveCharts(state.charts).filter((c) => c.id !=
 function renderCharts() {
   const top = topChart(), isDef = top.id === effectiveDefault(state.charts, state.settings).id;
   const colors = chartColors(), ctx = chartCtx();
-  const safeHtml = (c, opts) => {
-    const note = (msg) => (opts?.mini ? `<div class="muted chart-empty">${msg}</div>` : `<div class="empty chart-empty">${msg}</div>`);
-    if (!isSupportedChart(c)) return note('Needs a newer version of Shelfmark');
-    try { return chartHtml(c, aggregate(c, ctx), colors, opts); }
-    catch (err) { console.error('chart render failed', c.id, err); return note("Couldn't draw this chart"); }
-  };
+  renderScopeSwitch();
+  const safeHtml = (c, opts) => safeChartHtml(c, ctx, colors, opts);
   const defId = effectiveDefault(state.charts, state.settings).id;
   const title = (isDef ? '★ ' : '') + chartTitle(top);
   const sub = top.nameEdited ? `<div class="sub muted">${esc(periodLabel(top, ctx.today))}</div>` : '<div class="sub"></div>';
@@ -792,7 +819,6 @@ $('#deleteNovel').addEventListener('click', () => {
 });
 
 /* ---------------- Essays ---------------- */
-const liveEssays = () => Object.values(state.essays).filter((e) => !e.deleted);
 const liveHighlights = () => Object.values(state.highlights).filter((h) => !h.deleted);
 const ESSAY_CHIPS = [['toread', 'To read'], ['read', 'Read'], ['fav', '★ Favourites'], ['highlights', 'Highlights']];
 const ESSAY_EMPTY = {
@@ -1280,16 +1306,17 @@ function computeRecap(from, to, allTime) {
   return { from, to, chapters, words, backfillCh, top, bySource, tags, perDay, activeDays, longest, completed, started, spanDays, inRangeCh: chapters - backfillCh };
 }
 const currentStreak = () => streakInfo(readingDays(richDays(logs())), dayStr()).current;
-function chartSvg(r) {
-  const span = daysBetween(r.from, r.to) + 1;
+function chartSvg(r) { return timeSvg(r.from, r.to, r.perDay, (v) => v + ' ch', 'Chapters over time'); }
+function timeSvg(from, to, perDay, fmt, label) {
+  const span = daysBetween(from, to) + 1;
   let buckets = [];
   if (span <= 62) {
-    for (let i = 0; i < span; i++) { const d = addDays(r.from, i); buckets.push({ k: d, v: r.perDay[d] || 0, label: String(parseDay(d).getDate()) }); }
+    for (let i = 0; i < span; i++) { const d = addDays(from, i); buckets.push({ k: d, v: perDay[d] || 0, label: String(parseDay(d).getDate()) }); }
   } else {
     const map = {};
-    Object.entries(r.perDay).forEach(([d, v]) => (map[d.slice(0, 7)] = (map[d.slice(0, 7)] || 0) + v));
-    let cur = new Date(parseDay(r.from).getFullYear(), parseDay(r.from).getMonth(), 1);
-    const end = parseDay(r.to);
+    Object.entries(perDay).forEach(([d, v]) => (map[d.slice(0, 7)] = (map[d.slice(0, 7)] || 0) + v));
+    let cur = new Date(parseDay(from).getFullYear(), parseDay(from).getMonth(), 1);
+    const end = parseDay(to);
     while (cur <= end) {
       const k = `${cur.getFullYear()}-${pad(cur.getMonth() + 1)}`;
       buckets.push({ k, v: map[k] || 0, label: cur.toLocaleDateString(undefined, { month: 'short' }) + (cur.getMonth() === 0 ? ` ’${String(cur.getFullYear()).slice(2)}` : '') });
@@ -1297,19 +1324,26 @@ function chartSvg(r) {
     }
     if (buckets.length > 36) buckets = buckets.slice(-36);
   }
-  return columnsSvg(buckets.map((b) => ({ key: b.k, label: b.label, value: b.v })), (v) => v + ' ch', { label: 'Chapters over time' });
+  return columnsSvg(buckets.map((b) => ({ key: b.k, label: b.label, value: b.v })), fmt, { label });
 }
 function renderRecap() {
+  renderScopeSwitch();
+  const sc = effScope();
   $('#periodChips').innerHTML = PERIODS.map(([k, l]) => `<button class="chip ${period === k ? 'active' : ''}" data-p="${k}">${l}</button>`).join('');
   $$('#periodChips .chip').forEach((c) => (c.onclick = () => { period = c.dataset.p; renderRecap(); }));
   $('#customRange').classList.toggle('hidden', period !== 'custom');
-  const [from, to] = periodRange(period);
+  let [from, to] = periodRange(period);
   if (period === 'custom') { $('#rangeFrom').value = from; $('#rangeTo').value = to; }
+  if (sc !== 'novels' && period === 'all') { // all time reaches back to the first essay read, even before the first log
+    const first = liveEssays().filter((e) => e.status === 'read' && e.readDay).map((e) => e.readDay).sort()[0];
+    if (first && first < from) from = first;
+  }
   const r = computeRecap(from, to, period === 'all');
   const label = PERIODS.find((p) => p[0] === period)[1];
   const rangeTxt = `${prettyDay(from)} – ${prettyDay(to)}`;
 
-  if (!novels().length) { $('#recapBody').innerHTML = `<div class="empty">Add a novel and log some chapters to see your recap.</div>`; return; }
+  if (sc === 'novels' && !novels().length) { $('#recapBody').innerHTML = `<div class="empty">Add a novel and log some chapters to see your recap.</div>`; return; }
+  if (sc !== 'novels') return renderScopedRecap(r, sc, label, rangeTxt);
 
   const hours = r.words / 250 / 60; // ~250 wpm
   $('#recapBody').innerHTML = `
@@ -1343,7 +1377,8 @@ function renderRecap() {
   const sh = $('#shareRecap');
   if (sh) sh.onclick = () => navigator.share({ title: 'Reading recap', text }).catch(() => {});
 }
-function recapText(r, label, rangeTxt) {
+function recapText(r, label, rangeTxt, x) {
+  if (x) return scopedRecapText(r, label, rangeTxt, x);
   const lines = [
     `📚 Reading recap — ${label} (${rangeTxt})`,
     `${num(r.words)} words · ${num(r.chapters)} chapters · ${r.top.length} novels`,
@@ -1351,6 +1386,83 @@ function recapText(r, label, rangeTxt) {
   ];
   if (r.top.length) { lines.push('', 'Top reads:'); r.top.slice(0, 5).forEach((t, i) => lines.push(`${i + 1}. ${t.n.title} — ${num(t.chapters)} ch (${t.n.source || '—'})`)); }
   if (r.completed.length) { lines.push('', 'Finished:'); r.completed.forEach((n) => lines.push(`• ${n.title}${n.rating ? ' ' + '★'.repeat(n.rating) : ''}`)); }
+  return lines.join('\n');
+}
+
+// Essays and All: the Novels recap above is left alone; this adds the essay parts around the same numbers.
+const longestRun = (days) => { let longest = 0, run = 0, prev = null; days.forEach((d) => { run = prev && daysBetween(prev, d) === 1 ? run + 1 : 1; longest = Math.max(longest, run); prev = d; }); return longest; };
+const plural = (n, one, many) => `${num(n)} ${n === 1 ? one : many}`;
+const hoursText = (h) => (h >= 10 ? Math.round(h) : h.toFixed(1));
+function scopedRecapData(r, sc) {
+  const er = essayRecap(liveEssays(), Object.values(state.highlights || {}).filter((h) => !h.deleted), r.from, r.to);
+  const withNovels = sc !== 'essays';
+  const days = [...new Set([...(withNovels ? r.activeDays : []), ...er.read.map((e) => e.readDay)])].sort();
+  const words = (withNovels ? r.words : 0) + er.words;
+  const perDay = {};
+  if (withNovels) logs().filter((l) => l.day >= r.from && l.day <= r.to && !l.backfill).forEach((l) => (perDay[l.day] = (perDay[l.day] || 0) + wordsOf(l)));
+  er.read.forEach((e) => (perDay[e.readDay] = (perDay[e.readDay] || 0) + (e.words || 0)));
+  Object.keys(perDay).forEach((d) => (perDay[d] = Math.max(0, perDay[d])));
+  return { er, withNovels, days, longest: longestRun(days), words, perDay, hours: words / 250 / 60 };
+}
+function renderScopedRecap(r, sc, label, rangeTxt) {
+  const x = scopedRecapData(r, sc), { er } = x;
+  const stat = (v, l) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+  const novelTiles = x.withNovels && novels().length;
+  const parts = [];
+  if (x.withNovels && r.chapters) parts.push(`${num(r.chapters)} chapters${period === 'all' && r.backfillCh ? ` (incl. ${num(r.backfillCh)} read before tracking)` : ''}`);
+  if (er.count) parts.push(plural(er.count, 'essay', 'essays'));
+  if (x.words > 0) parts.push(`~${hoursText(x.hours)} h`);
+  const tagUnit = sc === 'all' ? (v) => compact(v) + ' words' : (v) => plural(v, 'essay', 'essays');
+  const tags = {};
+  if (sc === 'all') { r.top.forEach((t) => (t.n.tags || []).forEach((g) => (tags[g] = (tags[g] || 0) + t.words))); er.read.forEach((e) => (e.tags || []).forEach((g) => (tags[g] = (tags[g] || 0) + (e.words || 0)))); }
+  else Object.assign(tags, er.tags);
+  const bySource = { ...(x.withNovels ? r.bySource : {}) };
+  Object.entries(er.bySite).forEach(([k, v]) => (bySource[k] = (bySource[k] || 0) + v));
+  const shown = er.read.slice(0, 10);
+  $('#recapBody').innerHTML = `
+    <div class="recap-hero">
+      <div class="label">${esc(label)} · ${esc(rangeTxt)}</div>
+      <div class="big">${num(x.words)}</div>
+      <div class="sub">${esc(parts.join(' · ') || 'words')}</div>
+    </div>
+    <div class="stats">
+      ${novelTiles ? stat(r.top.length, 'novels read') + stat(r.completed.length, 'completed') + stat(r.started.length, 'started') : ''}
+      ${stat(er.count, 'essays read') + stat(er.favAdded, 'favourites added') + stat(er.highlightsSaved, 'highlights saved')}
+      ${stat(x.days.length, 'reading days')}
+      ${novelTiles ? stat((r.inRangeCh / r.spanDays).toFixed(1), 'chapters / day') : ''}
+      ${stat(hoursText(x.hours) + 'h', 'est. reading time')}
+      ${stat(x.longest, 'best streak (days)')}
+      ${stat(currentStreak(), 'current streak')}
+      ${novelTiles ? stat(r.top[0] ? num(r.top[0].chapters) : 0, 'most in one novel') : ''}
+    </div>
+    ${Object.values(x.perDay).some((v) => v > 0) ? `<div class="card"><h3>Words over time</h3>${timeSvg(r.from, r.to, x.perDay, (v) => compact(v) + ' w', 'Words over time')}</div>` : ''}
+    ${sc === 'all' && r.top.length ? `<div class="card"><h3>Top novels</h3>${hbars(r.top.slice(0, 8).map((t) => [t.n.title, t.chapters]), (v) => num(v) + ' ch')}</div>` : ''}
+    ${shown.length ? `<div class="card"><h3>Essays read</h3>${shown.map((e) => `<div>${esc(e.title || e.url || 'Untitled')} <span class="muted">· ${esc(e.site || '—')}${e.words ? ' · ' + compact(e.words) + 'w' : ''}</span></div>`).join('')}${er.read.length > shown.length ? `<div class="muted">and ${num(er.read.length - shown.length)} more</div>` : ''}</div>` : ''}
+    ${Object.keys(bySource).length ? `<div class="card"><h3>By source</h3>${hbars(Object.entries(bySource).sort((a, b) => b[1] - a[1]), (v) => compact(v) + ' words')}</div>` : ''}
+    ${Object.keys(tags).length ? `<div class="card"><h3>Top tags</h3>${hbars(Object.entries(tags).sort((a, b) => b[1] - a[1]).slice(0, 8), tagUnit)}</div>` : ''}
+    ${sc === 'all' && r.completed.length ? `<div class="card"><h3>Finished</h3>${r.completed.map((n) => `<div>${esc(n.title)} <span class="muted">· ${n.rating ? '★'.repeat(n.rating) : 'unrated'}</span></div>`).join('')}</div>` : ''}
+    <div class="recap-actions">
+      <button class="primary" id="copyRecap">Copy recap</button>
+      ${navigator.share ? '<button class="ghost" id="shareRecap">Share</button>' : ''}
+    </div>`;
+  const text = recapText(r, label, rangeTxt, { sc, ...x });
+  $('#copyRecap').onclick = async () => { try { await navigator.clipboard.writeText(text); toast('Recap copied'); } catch { toast('Copy failed'); } };
+  const sh = $('#shareRecap');
+  if (sh) sh.onclick = () => navigator.share({ title: 'Reading recap', text }).catch(() => {});
+}
+function scopedRecapText(r, label, rangeTxt, x) {
+  const { er, sc } = x, all = sc === 'all';
+  const head = [`${num(x.words)} words`];
+  if (x.withNovels) head.push(`${num(r.chapters)} chapters`, `${r.top.length} novels`);
+  head.push(plural(er.count, 'essay', 'essays'));
+  const lines = [
+    `📚 Reading recap — ${label} (${rangeTxt})`,
+    head.join(' · '),
+    `${x.withNovels ? r.completed.length + ' completed · ' : ''}${x.days.length} reading days · best streak ${x.longest}d`,
+  ];
+  if (all && r.top.length) { lines.push('', 'Top reads:'); r.top.slice(0, 5).forEach((t, i) => lines.push(`${i + 1}. ${t.n.title} — ${num(t.chapters)} ch (${t.n.source || '—'})`)); }
+  if (er.read.length) { lines.push('', 'Essays read:'); er.read.slice(0, 5).forEach((e, i) => lines.push(`${i + 1}. ${e.title || e.url || 'Untitled'} — ${e.site || '—'}${e.words ? ` (${compact(e.words)}w)` : ''}`)); }
+  if (all && r.completed.length) { lines.push('', 'Finished:'); r.completed.forEach((n) => lines.push(`• ${n.title}${n.rating ? ' ' + '★'.repeat(n.rating) : ''}`)); }
   return lines.join('\n');
 }
 

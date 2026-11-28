@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, rangeFor, chartName, periodLabel, BUILTIN_CHART, MEASURES, GROUPS, STARTER_CHARTS, seedStarters, liveCharts, effectiveDefault, nextOrder, mergeByUpdatedAt, filterOptions, distinctOrders, isSupportedChart } from '../stats.js';
+import { aggregate, chartHtml, rangeFor, chartName, periodLabel, BUILTIN_CHART, MEASURES, GROUPS, STARTER_CHARTS, seedStarters, liveCharts, effectiveDefault, nextOrder, mergeByUpdatedAt, filterOptions, distinctOrders, isSupportedChart } from '../stats.js';
 import { novel, log } from './fixtures.mjs';
 const T = '2026-11-28'; // a Saturday
 const A = novel({ id: 'a', title: 'The Ninth Archive', author: 'K. Vale', source: 'Royal Road', status: 'reading', rating: 5, tags: ['Fantasy', 'Romance'], wpc: 2000 });
@@ -242,3 +242,16 @@ test('all scope with zero essays equals novels', () => {
 test('chartName titles', () =>
   assert.equal(chartName({ ...BUILTIN_CHART, measure: 'novels' }, T, { titles: true }), 'Titles by title · This month'));
 test('type supported', () => assert.equal(isSupportedChart({ ...BUILTIN_CHART, groupBy: 'type' }), true));
+
+test('early essay: novels scope month keys ignore it; all scope starts at the essay month', () => {
+  const early = { ...e1, id: 'e0', readDay: '2025-12-10' };
+  const keys = (scope, essays) => agg({ period: 'all', groupBy: 'month', measure: 'words' }, { ...ctx, essays, scope }).map((g) => g.key);
+  assert.deepEqual(keys('novels', [early]), keys('novels', []));
+  assert.equal(keys('all', [early])[0], '2025-12');
+});
+test('tag pie footnote follows the Titles label', () => {
+  const g = [{ key: 'a', label: 'A', value: 2 }, { key: 'b', label: 'B', value: 1 }];
+  const spec = { measure: 'chapters', groupBy: 'tag', type: 'pie' };
+  assert.ok(chartHtml(spec, g, ['#111', '#222']).includes('Novels with several tags count once per tag.'));
+  assert.ok(chartHtml(spec, g, ['#111', '#222'], { titles: true }).includes('Titles with several tags count once per tag.'));
+});

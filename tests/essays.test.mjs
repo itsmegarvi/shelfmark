@@ -176,3 +176,23 @@ test('planShare: highlight with a new url creates the essay; without a url stays
 test('planShare: unparseable url counts as no match, still creates', () => {
   assert.deepEqual(planShare({ kind: 'essay', url: 'ftp://x', text: '', title: '' }, [{ id: 'a', url: '' }]), { action: 'create' });
 });
+
+import { essayRecap } from '../essays.js';
+const R1 = { id: 'e1', status: 'read', readDay: '2026-11-05', words: 5000, site: 'essays.example', tags: ['Craft'], favAt: new Date(2026, 10, 3).getTime() };
+const R2 = { id: 'e2', status: 'read', readDay: '2026-11-27', words: 2000, site: 'blog.example', tags: ['Fantasy'] };
+const R3 = { id: 'e3', status: 'toread', readDay: null, words: 900 };
+const hl = (id, y, m, d, o = {}) => ({ id, text: 'x', createdAt: new Date(y, m, d).getTime(), ...o });
+test('essayRecap: reads, words, favourites, highlights, sites and tags in range', () => {
+  const r = essayRecap([R1, R2, R3], [hl('h1', 2026, 10, 4), hl('h2', 2026, 9, 30), hl('h3', 2026, 10, 5, { deleted: true })], '2026-11-01', '2026-11-28');
+  assert.equal(r.count, 2);
+  assert.equal(r.words, 7000);
+  assert.equal(r.read[0].id, 'e2');
+  assert.equal(r.favAdded, 1);
+  assert.equal(r.highlightsSaved, 1);
+  assert.deepEqual(r.bySite, { 'essays.example': 5000, 'blog.example': 2000 });
+  assert.deepEqual(r.tags, { Craft: 1, Fantasy: 1 });
+});
+test('essayRecap: out-of-range, deleted and unread essays are ignored; empty is all zero', () => {
+  const r = essayRecap([R1, { ...R2, deleted: true }], [], '2026-11-10', '2026-11-28');
+  assert.deepEqual(r, { read: [], count: 0, words: 0, favAdded: 0, highlightsSaved: 0, bySite: {}, tags: {} });
+});

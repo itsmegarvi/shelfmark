@@ -64,6 +64,11 @@
 
     <!-- RECAP -->
     <section id="view-recap" class="view">
+      <div id="scopeSwitchRecap" class="lib-switch scope-switch hidden" role="group" aria-label="Show">
+        <button type="button" data-scope="novels" aria-pressed="false">Novels</button>
+        <button type="button" data-scope="essays" aria-pressed="false">Essays</button>
+        <button type="button" data-scope="all" aria-pressed="true">All</button>
+      </div>
       <div class="chips" id="periodChips"></div>
       <div id="customRange" class="custom-range hidden">
         <label>From <input type="date" id="rangeFrom"></label>
@@ -72,7 +77,13 @@
       <div id="recapBody"></div>
     </section>
 
-    <section id="view-charts" class="view"><div id="chartTop"></div><div id="chartGrid" class="chart-grid"></div></section>
+    <section id="view-charts" class="view">
+      <div id="scopeSwitchCharts" class="lib-switch scope-switch hidden" role="group" aria-label="Show">
+        <button type="button" data-scope="novels" aria-pressed="false">Novels</button>
+        <button type="button" data-scope="essays" aria-pressed="false">Essays</button>
+        <button type="button" data-scope="all" aria-pressed="true">All</button>
+      </div>
+      <div id="chartTop"></div><div id="chartGrid" class="chart-grid"></div></section>
 
     <!-- HISTORY -->
     <section id="view-history" class="view">
