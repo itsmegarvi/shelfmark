@@ -18,13 +18,18 @@ for (let m = 0; m < 40; m++) { // 40 months ending Nov 2026
   const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
   for (let k = 0; k < 4; k++) logs.push(log(`n${(m * 4 + k) % 20}`, `${ym}-${String(3 + k * 6).padStart(2, '0')}`, 1 + ((m + k) % 7)));
 }
-const ctx = { novels, logs, defaultWpc: 2000, today, statusLabel: { reading: 'Reading', completed: 'Completed', onhold: 'On hold', dropped: 'Dropped' } };
+const essays = Array.from({ length: 15 }, (_, i) => ({
+  id: `e${i}`, title: `Essay ${i}`, author: i % 4 ? `Author ${i % 9}` : '', site: i % 3 ? `site${i % 5}.example` : '', words: i % 5 ? 500 + i * 100 : null,
+  tags: i % 2 ? [`Tag ${i % 10}`] : [], status: i % 7 ? 'read' : 'toread', readDay: i % 7 ? `2026-${String(1 + (i % 11)).padStart(2, '0')}-${String(2 + i).padStart(2, '0')}` : null,
+}));
+const ctx = { essays, novels, logs, defaultWpc: 2000, today, statusLabel: { reading: 'Reading', completed: 'Completed', onhold: 'On hold', dropped: 'Dropped' } };
 
-for (const [measure] of MEASURES) for (const [groupBy] of GROUPS) for (const type of ['bar', 'pie']) {
-  test(`matrix: ${measure} x ${groupBy} x ${type}`, () => {
+for (const scope of ['novels', 'essays', 'all']) for (const [measure] of MEASURES) for (const [groupBy] of GROUPS) for (const type of ['bar', 'pie']) {
+  test(`matrix: ${scope} x ${measure} x ${groupBy} x ${type}`, () => {
     const spec = { ...BUILTIN_CHART, measure, groupBy, type, period: 'all' };
-    const groups = aggregate(spec, ctx);
-    assert.ok(groups.length > 0);
+    const groups = aggregate(spec, { ...ctx, scope });
+    if (scope === 'essays' && measure === 'chapters') assert.equal(groups.length, 0); // essays have no chapters
+    else assert.ok(groups.length > 0);
     const html = chartHtml(spec, groups, colors);
     assert.ok(html.length > 0);
     if (html.includes('class="slice"')) {

@@ -1,4 +1,5 @@
 /* Pure helpers and stats maths — no DOM, no localStorage. */
+import { essayReads } from './essays.js'; // essays.js imports nothing, so no cycle
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const pad = (n) => String(n).padStart(2, '0');
 export const dayStr = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -104,7 +105,7 @@ export function monthCalendar(rich, ym, today, minYm) {
 
 /* ---------------- Charts: aggregation ---------------- */
 export const MEASURES = [['chapters', 'Chapters'], ['words', 'Words'], ['time', 'Reading time'], ['novels', 'Novels']];
-export const GROUPS = [['novel', 'Novel'], ['source', 'Source'], ['tag', 'Tag'], ['status', 'Status'], ['author', 'Author'], ['rating', 'Rating'], ['month', 'Month'], ['weekday', 'Weekday']];
+export const GROUPS = [['novel', 'Novel'], ['source', 'Source'], ['tag', 'Tag'], ['status', 'Status'], ['author', 'Author'], ['rating', 'Rating'], ['month', 'Month'], ['weekday', 'Weekday'], ['type', 'Type']];
 export const BUILTIN_CHART = { id: null, name: '', nameEdited: false, measure: 'chapters', groupBy: 'novel', period: 'month', from: null, to: null, filters: { status: [], source: [], tag: [] }, type: 'bar' };
 
 // False for charts this version can't draw (values written by a newer version): callers refuse to render or edit them.
@@ -136,9 +137,11 @@ export function periodLabel(spec, today = dayStr()) {
   return PERIODS.find(([id]) => id === spec.period)?.[1] ?? spec.period;
 }
 
-export function chartName(spec, today = dayStr()) {
+export function chartName(spec, today = dayStr(), { titles = false } = {}) {
   const label = (list, k) => list.find(([id]) => id === k)?.[1] ?? k;
-  return `${label(MEASURES, spec.measure)} by ${label(GROUPS, spec.groupBy).toLowerCase()} · ${periodLabel(spec, today)}`;
+  const measureLabel = titles && spec.measure === 'novels' ? 'Titles' : label(MEASURES, spec.measure);
+  const groupLabel = titles && spec.groupBy === 'novel' ? 'title' : label(GROUPS, spec.groupBy).toLowerCase();
+  return `${measureLabel} by ${groupLabel} · ${periodLabel(spec, today)}`;
 }
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -162,6 +165,7 @@ function passesFilters(n, f) {
 // The groups ({ key, label }) one log falls into.
 function groupsOf(spec, n, l, statusLabel) {
   switch (spec.groupBy) {
+    case 'type': return [n.isEssay ? { key: 'essays', label: 'Essays' } : { key: 'novels', label: 'Novels' }];
     case 'novel': return [{ key: n.id, label: n.title }];
     case 'source': { const s = n.source || 'Other'; return [{ key: s, label: s }]; }
     case 'tag': {
@@ -169,7 +173,7 @@ function groupsOf(spec, n, l, statusLabel) {
       const tags = (n.tags || []).filter((t) => !sel.length || sel.includes(t));
       return (tags.length ? tags : ['Untagged']).map((t) => ({ key: t, label: t }));
     }
-    case 'status': return [{ key: n.status || 'unknown', label: statusLabel?.[n.status] || n.status || 'Unknown' }];
+    case 'status': return [{ key: n.status || 'unknown', label: n.isEssay ? 'Essay' : statusLabel?.[n.status] || n.status || 'Unknown' }];
     case 'author': { const a = n.author || 'Unknown'; return [{ key: a, label: a }]; }
     case 'rating': { const r = n.rating || 0; return [{ key: r, label: r ? '★'.repeat(r) : 'Unrated' }]; }
     case 'month': return [{ key: l.day.slice(0, 7) }];
@@ -178,10 +182,11 @@ function groupsOf(spec, n, l, statusLabel) {
   }
 }
 
+// perNovel: id -> { ch, wpc, words } (essays carry fixed `words`, no chapters, and count as a title once read).
 function measure(m, perNovel) {
   const ids = Object.keys(perNovel);
-  if (m === 'novels') return ids.filter((id) => perNovel[id].ch > 0).length;
-  const words = ids.reduce((s, id) => s + perNovel[id].ch * perNovel[id].wpc, 0);
+  if (m === 'novels') return ids.filter((id) => perNovel[id].ch > 0 || perNovel[id].essay).length;
+  const words = ids.reduce((s, id) => s + perNovel[id].ch * perNovel[id].wpc + (perNovel[id].words || 0), 0);
   if (m === 'words') return words;
   if (m === 'time') return words / 250 / 60;
   return ids.reduce((s, id) => s + perNovel[id].ch, 0);
@@ -209,17 +214,34 @@ function fold(list, cap) {
   return [...list.slice(0, cap), { key: '__more', label: `${rest.length} more`, value: rest.reduce((s, g) => s + g.value, 0) }];
 }
 
-// ctx = { novels, logs, defaultWpc, today, statusLabel }. Returns [{ key, label, value }].
+// Read essays shaped like a novel (plus isEssay) so grouping and filtering treat them uniformly.
+const essayItem = (e) => ({ id: e.id, title: e.title, author: e.author, source: e.site, tags: e.tags, status: 'essay', rating: 0, isEssay: true });
+
+// ctx = { novels, logs, defaultWpc, today, statusLabel, scope?: 'novels' | 'essays' | 'all', essays? }. Returns [{ key, label, value }].
 export function aggregate(spec, ctx) {
+  const scope = ctx.scope || 'novels';
+  const reads = scope === 'novels' || spec.measure === 'chapters' ? [] : essayReads(ctx.essays || []); // essays have no chapters
+  const logs = scope === 'essays' ? [] : ctx.logs;
   const byId = Object.fromEntries(ctx.novels.map((n) => [n.id, n]));
-  const [from, to] = rangeFor(spec, ctx.today, firstLogDay(ctx.logs));
-  const groups = new Map(); // key -> { label, perNovel: { id: { ch, wpc } } }
-  for (const l of selectLogs(spec, ctx.logs, from, to)) {
+  const essayById = Object.fromEntries((ctx.essays || []).map((e) => [e.id, essayItem(e)]));
+  const firstDay = [firstLogDay(logs), ...reads.map((r) => r.day)].filter(Boolean).sort()[0] ?? null;
+  const [from, to] = rangeFor(spec, ctx.today, firstDay);
+  const groups = new Map(); // key -> { label, perNovel: { id: { ch, wpc, words?, essay? } } }
+  const slot = (g, id, init) => g.perNovel[id] ||= init;
+  for (const l of selectLogs(spec, logs, from, to)) {
     const n = byId[l.novelId];
     if (!n || !passesFilters(n, spec.filters)) continue;
     for (const { key, label } of groupsOf(spec, n, l, ctx.statusLabel)) {
       const g = groups.get(key) || groups.set(key, { label, perNovel: {} }).get(key);
-      (g.perNovel[n.id] ||= { ch: 0, wpc: n.wpc || ctx.defaultWpc }).ch += l.chapters;
+      slot(g, n.id, { ch: 0, wpc: n.wpc || ctx.defaultWpc }).ch += l.chapters;
+    }
+  }
+  for (const r of reads) {
+    const e = essayById[r.essayId];
+    if (r.day < from || r.day > to || !passesFilters(e, spec.filters)) continue;
+    for (const { key, label } of groupsOf(spec, e, { day: r.day }, ctx.statusLabel)) {
+      const g = groups.get(key) || groups.set(key, { label, perNovel: {} }).get(key);
+      slot(g, `essay:${e.id}`, { ch: 0, wpc: 0, words: 0, essay: true }).words += r.words;
     }
   }
   const valueOf = (key) => measure(spec.measure, groups.get(key)?.perNovel || {});
