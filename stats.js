@@ -91,3 +91,128 @@ export function monthCalendar(perDay, ym, today, minYm) {
     nextYm: ym < todayYm ? shift(1) : null,
   };
 }
+
+/* ---------------- Charts: aggregation ---------------- */
+export const MEASURES = [['chapters', 'Chapters'], ['words', 'Words'], ['time', 'Reading time'], ['novels', 'Novels']];
+export const GROUPS = [['novel', 'Novel'], ['source', 'Source'], ['tag', 'Tag'], ['status', 'Status'], ['author', 'Author'], ['rating', 'Rating'], ['month', 'Month'], ['weekday', 'Weekday']];
+export const BUILTIN_CHART = { id: null, name: '', nameEdited: false, measure: 'chapters', groupBy: 'novel', period: 'month', from: null, to: null, filters: { status: [], source: [], tag: [] }, type: 'bar' };
+
+// [from, to] for a spec's period. firstDay = earliest non-backfill log day (or null).
+export function rangeFor(spec, today, firstDay) {
+  const d = parseDay(today);
+  switch (spec.period) {
+    case 'week': return [addDays(today, -((d.getDay() + 6) % 7)), today];
+    case 'month': return [`${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`, today];
+    case 'lastmonth': return [dayStr(new Date(d.getFullYear(), d.getMonth() - 1, 1)), dayStr(new Date(d.getFullYear(), d.getMonth(), 0))];
+    case '30d': return [addDays(today, -29), today];
+    case 'year': return [`${d.getFullYear()}-01-01`, today];
+    case 'custom': return [spec.from || addDays(today, -6), spec.to || today];
+    default: return [firstDay ?? today, today];
+  }
+}
+
+export function chartName(spec) {
+  const label = (list, k) => list.find(([id]) => id === k)?.[1] ?? k;
+  let when = label(PERIODS, spec.period);
+  if (spec.period === 'custom') {
+    const [from, to] = rangeFor(spec, dayStr(), null);
+    const f = (s) => parseDay(s).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+    when = `${f(from)} – ${f(to)}`;
+  }
+  return `${label(MEASURES, spec.measure)} by ${label(GROUPS, spec.groupBy).toLowerCase()} · ${when}`;
+}
+
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MAX_MONTHS = 36;
+const FOLD_AT = { pie: 6, bar: 12 };
+
+// Logs that count for this spec: in range and non-backfill, plus backfill only for all-time categorical splits.
+function selectLogs(spec, logs, from, to) {
+  const withBackfill = spec.period === 'all' && spec.groupBy !== 'month' && spec.groupBy !== 'weekday';
+  return logs.filter((l) => (l.backfill ? withBackfill : l.day >= from && l.day <= to));
+}
+
+function passesFilters(n, f) {
+  const { status = [], source = [], tag = [] } = f || {};
+  if (status.length && !status.includes(n.status)) return false;
+  if (source.length && !source.includes(n.source || 'Other')) return false;
+  if (tag.length && !(n.tags || []).some((t) => tag.includes(t))) return false;
+  return true;
+}
+
+// The groups ({ key, label }) one log falls into.
+function groupsOf(spec, n, l, statusLabel) {
+  switch (spec.groupBy) {
+    case 'novel': return [{ key: n.id, label: n.title }];
+    case 'source': { const s = n.source || 'Other'; return [{ key: s, label: s }]; }
+    case 'tag': {
+      const sel = spec.filters?.tag || [];
+      const tags = (n.tags || []).filter((t) => !sel.length || sel.includes(t));
+      return (tags.length ? tags : ['Untagged']).map((t) => ({ key: t, label: t }));
+    }
+    case 'status': return [{ key: n.status, label: statusLabel?.[n.status] || n.status }];
+    case 'author': { const a = n.author || 'Unknown'; return [{ key: a, label: a }]; }
+    case 'rating': { const r = n.rating || 0; return [{ key: r, label: r ? '★'.repeat(r) : 'Unrated' }]; }
+    case 'month': return [{ key: l.day.slice(0, 7) }];
+    default: return [{ key: WEEKDAYS[(parseDay(l.day).getDay() + 6) % 7] }];
+  }
+}
+
+function measure(m, perNovel) {
+  const ids = Object.keys(perNovel);
+  if (m === 'novels') return ids.filter((id) => perNovel[id].ch > 0).length;
+  const words = ids.reduce((s, id) => s + perNovel[id].ch * perNovel[id].wpc, 0);
+  if (m === 'words') return words;
+  if (m === 'time') return words / 250 / 60;
+  return ids.reduce((s, id) => s + perNovel[id].ch, 0);
+}
+
+function monthKeys(from, to) {
+  const keys = [];
+  let [y, m] = from.slice(0, 7).split('-').map(Number);
+  const last = to.slice(0, 7);
+  for (let k = `${y}-${pad(m)}`; k <= last; k = `${y}-${pad(m)}`) {
+    keys.push(k);
+    if (++m > 12) { m = 1; y++; }
+  }
+  return keys.slice(-MAX_MONTHS);
+}
+
+function monthLabel(ym) {
+  const d = parseDay(`${ym}-01`);
+  return `${d.toLocaleDateString(undefined, { month: 'short' })} ’${pad(d.getFullYear() % 100)}`;
+}
+
+function fold(list, cap) {
+  if (list.length <= cap) return list;
+  const rest = list.slice(cap);
+  return [...list.slice(0, cap), { key: '__more', label: `${rest.length} more`, value: rest.reduce((s, g) => s + g.value, 0) }];
+}
+
+// ctx = { novels, logs, defaultWpc, today, statusLabel }. Returns [{ key, label, value }].
+export function aggregate(spec, ctx) {
+  const byId = Object.fromEntries(ctx.novels.map((n) => [n.id, n]));
+  const [from, to] = rangeFor(spec, ctx.today, firstLogDay(ctx.logs));
+  const groups = new Map(); // key -> { label, perNovel: { id: { ch, wpc } } }
+  for (const l of selectLogs(spec, ctx.logs, from, to)) {
+    const n = byId[l.novelId];
+    if (!n || !passesFilters(n, spec.filters)) continue;
+    for (const { key, label } of groupsOf(spec, n, l, ctx.statusLabel)) {
+      const g = groups.get(key) || groups.set(key, { label, perNovel: {} }).get(key);
+      (g.perNovel[n.id] ||= { ch: 0, wpc: n.wpc || ctx.defaultWpc }).ch += l.chapters;
+    }
+  }
+  const valueOf = (key) => measure(spec.measure, groups.get(key)?.perNovel || {});
+
+  if (spec.groupBy === 'month') {
+    if (!groups.size) return [];
+    return monthKeys(from, to).map((key) => ({ key, label: monthLabel(key), value: Math.max(0, valueOf(key)) }));
+  }
+  if (spec.groupBy === 'weekday') {
+    if (!groups.size) return [];
+    return WEEKDAYS.map((key) => ({ key, label: key, value: valueOf(key) }));
+  }
+  const list = [...groups].map(([key, g]) => ({ key, label: g.label, value: valueOf(key) })).filter((g) => g.value > 0)
+    .sort((a, b) => b.value - a.value || a.label.localeCompare(b.label));
+  return fold(list, FOLD_AT[spec.type] ?? FOLD_AT.bar);
+}

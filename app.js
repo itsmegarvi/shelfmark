@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, weekStrip, streakNudge, monthCalendar } from './stats.js';
+import { esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
 const CFG_KEY = 'shelfmark:fbconfig';
@@ -604,21 +604,7 @@ lf.addEventListener('submit', (e) => {
 
 /* ---------------- Recap ---------------- */
 let period = 'month';
-function periodRange(p) {
-  const today = dayStr();
-  const d = new Date();
-  if (p === 'week') { const dow = (d.getDay() + 6) % 7; return [addDays(today, -dow), today]; }
-  if (p === 'month') return [`${d.getFullYear()}-${pad(d.getMonth() + 1)}-01`, today];
-  if (p === 'lastmonth') {
-    const s = new Date(d.getFullYear(), d.getMonth() - 1, 1), e = new Date(d.getFullYear(), d.getMonth(), 0);
-    return [dayStr(s), dayStr(e)];
-  }
-  if (p === '30d') return [addDays(today, -29), today];
-  if (p === 'year') return [`${d.getFullYear()}-01-01`, today];
-  if (p === 'custom') return [$('#rangeFrom').value || addDays(today, -6), $('#rangeTo').value || today];
-  const first = logs().filter((l) => !l.backfill).map((l) => l.day).sort()[0];
-  return [first || today, today];
-}
+const periodRange = (p) => rangeFor({ period: p, from: $('#rangeFrom').value || null, to: $('#rangeTo').value || null }, dayStr(), firstLogDay(logs()));
 $('#rangeFrom').addEventListener('change', renderRecap);
 $('#rangeTo').addEventListener('change', renderRecap);
 

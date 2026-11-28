@@ -1,0 +1,103 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { aggregate, rangeFor, chartName, BUILTIN_CHART, MEASURES, GROUPS } from '../stats.js';
+import { novel, log } from './fixtures.mjs';
+const T = '2026-11-28'; // a Saturday
+const A = novel({ id: 'a', title: 'The Ninth Archive', author: 'K. Vale', source: 'Royal Road', status: 'reading', rating: 5, tags: ['Fantasy', 'Romance'], wpc: 2000 });
+const B = novel({ id: 'b', title: 'Lord of Ash', source: 'WebNovel', status: 'completed', tags: ['Fantasy'], wpc: 1000 });
+const C = novel({ id: 'c', title: 'Moonlit Forge', author: 'K. Vale', source: '', status: 'onhold', rating: 3 });
+const logs = [
+  log('a', '2026-11-02', 4), log('a', '2026-11-03', 3), log('b', '2026-11-03', 6),
+  log('c', '2026-11-27', 1), log('c', '2026-11-27', -1),
+  log('b', '2026-10-15', 3), log('a', '2026-01-05', 10, { backfill: true }),
+];
+const statusLabel = { reading: 'Reading', completed: 'Completed', onhold: 'On hold' };
+const ctx = { novels: [A, B, C], logs, defaultWpc: 2000, today: T, statusLabel };
+const agg = (o, c = ctx) => aggregate({ ...BUILTIN_CHART, ...o }, c);
+const withLogs = (...extra) => ({ ...ctx, logs: [...logs, ...extra] });
+const nf = { status: [], source: [], tag: [] };
+
+test('exports lists', () => {
+  assert.equal(MEASURES.length, 4);
+  assert.equal(GROUPS.length, 8);
+});
+test('chapters by novel, month', () =>
+  assert.deepEqual(agg({}), [{ key: 'a', label: 'The Ninth Archive', value: 7 }, { key: 'b', label: 'Lord of Ash', value: 6 }]));
+test('words by source', () =>
+  assert.deepEqual(agg({ measure: 'words', groupBy: 'source' }), [{ key: 'Royal Road', label: 'Royal Road', value: 14000 }, { key: 'WebNovel', label: 'WebNovel', value: 6000 }]));
+test('time is words/250/60', () =>
+  assert.ok(Math.abs(agg({ measure: 'time', groupBy: 'source' })[0].value - 14000 / 15000) < 1e-9));
+test('novels by author, ties by label', () =>
+  assert.deepEqual(agg({ measure: 'novels', groupBy: 'author' }), [{ key: 'K. Vale', label: 'K. Vale', value: 1 }, { key: 'Unknown', label: 'Unknown', value: 1 }]));
+test('tag split double-counts', () =>
+  assert.deepEqual(agg({ groupBy: 'tag' }), [{ key: 'Fantasy', label: 'Fantasy', value: 13 }, { key: 'Romance', label: 'Romance', value: 7 }]));
+test('tag filter limits tag split', () =>
+  assert.deepEqual(agg({ groupBy: 'tag', filters: { ...nf, tag: ['Fantasy'] } }), [{ key: 'Fantasy', label: 'Fantasy', value: 13 }]));
+test('untagged bucket', () =>
+  assert.deepEqual(agg({ groupBy: 'tag' }, withLogs(log('c', T, 2))).find((g) => g.key === 'Untagged'), { key: 'Untagged', label: 'Untagged', value: 2 }));
+test('status uses labels', () =>
+  assert.deepEqual(agg({ groupBy: 'status' }), [{ key: 'reading', label: 'Reading', value: 7 }, { key: 'completed', label: 'Completed', value: 6 }]));
+test('rating labels', () =>
+  assert.deepEqual(agg({ groupBy: 'rating' }), [{ key: 5, label: '★★★★★', value: 7 }, { key: 0, label: 'Unrated', value: 6 }]));
+test('status filter', () =>
+  assert.deepEqual(agg({ filters: { ...nf, status: ['completed'] } }), [{ key: 'b', label: 'Lord of Ash', value: 6 }]));
+test('missing fields: source "" is Other', () =>
+  assert.deepEqual(agg({ groupBy: 'source', period: 'all' }, withLogs(log('c', T, 2))).find((g) => g.key === 'Other'), { key: 'Other', label: 'Other', value: 2 }));
+test('stale filter matches nothing', () =>
+  assert.deepEqual(agg({ filters: { ...nf, source: ['Gone'] } }), []));
+test('empty context', () =>
+  assert.deepEqual(agg({}, { ...ctx, novels: [], logs: [] }), []));
+test('month split, year, zero-filled', () => {
+  const r = agg({ groupBy: 'month', period: 'year' });
+  assert.equal(r.length, 11);
+  assert.deepEqual(r.map((g) => g.key), ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06', '2026-07', '2026-08', '2026-09', '2026-10', '2026-11']);
+  assert.deepEqual(r.map((g) => g.value), [0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 13]);
+});
+test('negative month clamps to 0', () => {
+  const r = agg({ groupBy: 'month', period: 'year' }, withLogs(log('a', '2026-02-01', -5)));
+  assert.equal(r.find((g) => g.key === '2026-02').value, 0);
+});
+test('weekday split, all time, no backfill', () => {
+  const r = agg({ groupBy: 'weekday', period: 'all' });
+  assert.deepEqual(r.map((g) => g.key), ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
+  assert.deepEqual(r.map((g) => g.value), [4, 9, 0, 3, 0, 0, 0]);
+});
+test('all-time novel split includes backfill', () =>
+  assert.deepEqual(agg({ period: 'all' }), [{ key: 'a', label: 'The Ninth Archive', value: 17 }, { key: 'b', label: 'Lord of Ash', value: 9 }]));
+test('pie folds to 6 + n more', () => {
+  const ns = Array.from({ length: 9 }, (_, i) => novel({ id: `n${i}` }));
+  const ls = ns.map((n, i) => log(n.id, T, 9 - i));
+  const r = agg({ type: 'pie' }, { ...ctx, novels: ns, logs: ls });
+  assert.equal(r.length, 7);
+  assert.deepEqual(r[6], { key: '__more', label: '3 more', value: 6 });
+});
+test('bar folds to 12 + n more', () => {
+  const ns = Array.from({ length: 15 }, (_, i) => novel({ id: `n${i}` }));
+  const ls = ns.map((n, i) => log(n.id, T, 15 - i));
+  const r = agg({ type: 'bar' }, { ...ctx, novels: ns, logs: ls });
+  assert.equal(r.length, 13);
+  assert.deepEqual(r[12], { key: '__more', label: '3 more', value: 6 });
+});
+test('month split caps at 36', () => {
+  const r = agg({ groupBy: 'month', period: 'all' }, withLogs(log('a', '2022-01-10', 1)));
+  assert.equal(r.length, 36);
+  assert.equal(r[0].key, '2023-12');
+});
+test('rangeFor every period', () => {
+  const r = (period, first = '2026-10-15') => rangeFor({ ...BUILTIN_CHART, period }, T, first);
+  assert.deepEqual(r('week'), ['2026-11-23', T]);
+  assert.deepEqual(r('month'), ['2026-11-01', T]);
+  assert.deepEqual(r('lastmonth'), ['2026-10-01', '2026-10-31']);
+  assert.deepEqual(r('30d'), ['2026-10-30', T]);
+  assert.deepEqual(r('year'), ['2026-01-01', T]);
+  assert.deepEqual(r('all'), ['2026-10-15', T]);
+  assert.deepEqual(r('all', null), [T, T]);
+  assert.deepEqual(rangeFor({ ...BUILTIN_CHART, period: 'custom', from: '2026-11-01', to: '2026-11-10' }, T, null), ['2026-11-01', '2026-11-10']);
+  assert.deepEqual(rangeFor({ ...BUILTIN_CHART, period: 'custom' }, T, null), ['2026-11-22', T]);
+});
+test('chartName', () => {
+  assert.equal(chartName(BUILTIN_CHART), 'Chapters by novel · This month');
+  assert.equal(chartName({ ...BUILTIN_CHART, measure: 'time', groupBy: 'weekday', period: 'all' }), 'Reading time by weekday · All time');
+  const d = (n) => new Date(2026, 10, n).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+  assert.equal(chartName({ ...BUILTIN_CHART, period: 'custom', from: '2026-11-01', to: '2026-11-10' }), `Chapters by novel · ${d(1)} – ${d(10)}`);
+});
