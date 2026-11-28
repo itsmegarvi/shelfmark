@@ -62,3 +62,7 @@ test('plan: no chapter', () => assert.deepEqual(planNovelShare(share(RR + '/revi
 test('plan: pick', () => assert.deepEqual(planNovelShare(share('https://royalroad.com/fiction/777/new-one/chapter/1/chapter-1'), ctx), { action: 'pick', source: 'Royal Road', candidates: ['a', 'b'] }));
 test('plan: essay', () => assert.deepEqual(planNovelShare(share('https://blog.example/post', 'Notes'), ctx), { action: 'essay' }));
 test('plan: text share from novel', () => assert.deepEqual(planNovelShare(share(RR + '/chapter/9/chapter-13-y', 'Chapter 13', 'some long selected passage here', 'highlight'), ctx), { action: 'log', novelId: 'a', n: 13 }));
+
+test('chapter: slug guard, "Much 12 things" is not a chapter', () => assert.equal(chapterFromShare({ title: 'Much 12 things' }), null));
+test('chapter: slug guard, "much-12" is not a chapter', () => assert.equal(chapterFromShare({ url: 'https://x.com/read/much-12' }), null));
+test('chapter: long id is not a chapter number', () => assert.equal(chapterFromShare({ url: 'https://x.com/s/chapter-123456-x' }), null));

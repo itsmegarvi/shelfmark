@@ -296,7 +296,7 @@ dialog form { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
   background: var(--text); color: var(--bg); padding: 10px 16px; border-radius: 12px; font-size: 14px;
   opacity: 0; pointer-events: none; transition: .2s; z-index: 50; display: flex;
   /* reset the popover UA box (inset/margin/border/overflow) so it sits where the fixed toast always did */
-  top: auto; right: auto; margin: 0; border: 0; overflow: visible; width: max-content; gap: 12px; align-items: center; max-width: calc(100% - 32px);
+  top: auto; right: auto; margin: 0; border: 0; overflow: visible; width: max-content; gap: 6px 14px; flex-wrap: wrap; align-items: center; max-width: calc(100% - 32px);
 }
 .toast.show { opacity: 1; transform: translateX(-50%); pointer-events: auto; }
 .toast button { color: var(--accent); font-weight: 700; }

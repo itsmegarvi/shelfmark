@@ -125,7 +125,7 @@ function logChapters(novelId, delta, day = dayStr(), { backfill = false } = {}) 
 function undoLog(res) {
   if (!res) return;
   put('logs', { ...state.logs[res.log.id], deleted: true }, { silent: true });
-  put('novels', { ...state.novels[res.before.id], chaptersRead: res.before.chaptersRead, status: res.before.status, finishedAt: res.before.finishedAt ?? null, lastReadAt: res.before.lastReadAt ?? null });
+  put('novels', { ...state.novels[res.before.id], chaptersRead: res.before.chaptersRead, status: res.before.status, finishedAt: res.before.finishedAt ?? null, startedAt: res.before.startedAt ?? null, lastReadAt: res.before.lastReadAt ?? null });
 }
 function deleteLog(id) {
   const l = state.logs[id];
@@ -161,10 +161,11 @@ document.addEventListener('click', (e) => {
 $$('dialog').forEach((d) => d.addEventListener('click', (e) => { if (e.target === d) d.close(); }));
 
 let toastTimer;
-function toast(msg, action) {
+function toast(msg, actions) {
+  const list = (Array.isArray(actions) ? actions : actions ? [actions] : []).filter(Boolean);
   const t = $('#toast');
   t.innerHTML = `<span>${esc(msg)}</span>`;
-  if (action) {
+  for (const action of list) {
     const b = document.createElement('button');
     b.textContent = action.label;
     b.onclick = () => { action.fn(); t.classList.remove('show'); hideToastLayer(t); };
@@ -181,7 +182,7 @@ function toast(msg, action) {
     t.showPopover();
   } catch { /* no popover support */ }
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.classList.remove('show'); hideToastLayer(t); }, action ? 5000 : 2600);
+  toastTimer = setTimeout(() => { t.classList.remove('show'); hideToastLayer(t); }, list.length ? 5000 : 2600);
 }
 function hideToastLayer(t) {
   try { if (t.matches(':popover-open')) t.hidePopover(); } catch { /* no popover support */ }
