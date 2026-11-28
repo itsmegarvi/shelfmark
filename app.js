@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt } from './stats.js';
+import { aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
 const CFG_KEY = 'shelfmark:fbconfig';
@@ -163,6 +163,7 @@ function detectSource(url) {
 let currentView = 'library';
 function show(view) {
   currentView = view;
+  if (view === 'charts') chartTopId = null;
   $$('.view').forEach((v) => v.classList.toggle('active', v.id === 'view-' + view));
   $$('.tabbar button').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
   $('#fab').classList.toggle('hidden', view !== 'library');
@@ -358,6 +359,116 @@ qm.addEventListener('click', (e) => {
 document.addEventListener('click', (e) => { if (!e.target.closest('.quick-menu, [data-more]')) closeQuickMenu(); });
 window.addEventListener('scroll', closeQuickMenu, { passive: true });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeQuickMenu(); });
+
+/* ---------------- Charts ---------------- */
+let chartTopId = null;
+const chartCtx = () => ({ novels: novels(), logs: logs(), defaultWpc: state.settings.defaultWpc || 2000, today: dayStr(), statusLabel: STATUS_LABEL });
+const chartColors = () => piePalette(ACCENTS, state.settings.accent || 'orange', darkMQ.matches);
+const openChartEditor = (chart) => toast('Customize arrives in the next step');
+// Default after a delete: what effectiveDefault's fallback would pick from the remaining live charts.
+const defaultIdAfterDelete = () => liveCharts(state.charts)[0]?.id ?? null;
+const chartTitle = (c) => c.name || chartName(c);
+const periodLabel = (c) => (PERIODS.find(([k]) => k === c.period) || [])[1] || '';
+function topChart() {
+  const t = chartTopId && state.charts[chartTopId];
+  return t && !t.deleted ? t : effectiveDefault(state.charts, state.settings);
+}
+function gridCharts(top) { return liveCharts(state.charts).filter((c) => c.id !== top.id); }
+
+function renderCharts() {
+  const top = topChart(), isDef = top.id === effectiveDefault(state.charts, state.settings).id;
+  const colors = chartColors(), ctx = chartCtx();
+  const title = (isDef ? '★ ' : '') + chartTitle(top);
+  const sub = top.nameEdited ? `<div class="sub muted">${esc(periodLabel(top))}</div>` : '<div class="sub"></div>';
+  $('#chartTop').innerHTML = `<div class="card chart-top">
+    <h3 title="${esc(title)}">${esc(title)}</h3>${sub}
+    ${chartHtml(top, aggregate(top, ctx), colors)}
+    <div class="actions">
+      ${top.id ? '<button class="ghost" data-cedit>Customize</button>' : ''}
+      <button class="ghost more" data-cmenu="top" aria-label="Chart menu" aria-haspopup="menu">⋯</button>
+    </div></div>`;
+  $('#chartGrid').innerHTML = gridCharts(top).map((c) => `<div class="chart-mini" data-cshow="${esc(c.id)}">
+      <div class="head"><h4 title="${esc(chartTitle(c))}">${esc(chartTitle(c))}</h4>
+        <button class="more" data-cmenu="${esc(c.id)}" aria-label="Chart menu" aria-haspopup="menu">⋯</button></div>
+      <div class="body">${chartHtml(c, aggregate(c, ctx), colors, { mini: true })}</div></div>`).join('')
+    + '<button class="chart-new" data-cnew>＋ New chart</button>';
+}
+
+const cm = document.createElement('div');
+cm.className = 'quick-menu chart-menu hidden';
+cm.setAttribute('role', 'menu');
+document.body.appendChild(cm);
+function closeChartMenu() { cm.classList.add('hidden'); cm.dataset.key = ''; }
+function openChartMenu(key, anchor) {
+  if (cm.dataset.key === key && !cm.classList.contains('hidden')) return closeChartMenu();
+  const top = topChart(), isTop = key === 'top';
+  const c = isTop ? top : state.charts[key];
+  if (!c) return;
+  const isDef = c.id === effectiveDefault(state.charts, state.settings).id;
+  const item = (act, label, extra = '') => `<button role="menuitem" data-act="${act}" ${extra}>${label}</button>`;
+  let html;
+  if (isTop && !top.id) html = item('save', 'Save as chart');
+  else {
+    const grid = isTop ? [] : gridCharts(top), i = grid.findIndex((g) => g.id === c.id);
+    html = (isTop ? '' : item('top', 'Show on top'))
+      + item('edit', 'Edit')
+      + (isDef ? '' : item('default', '★ Make default'))
+      + (isTop ? '' : item('up', 'Move up', i <= 0 ? 'disabled' : '') + item('down', 'Move down', i >= grid.length - 1 ? 'disabled' : ''))
+      + item('delete', 'Delete', 'class="danger-item"');
+  }
+  cm.dataset.key = key;
+  cm.dataset.id = c.id || '';
+  cm.innerHTML = html;
+  cm.classList.remove('hidden');
+  const r = anchor.getBoundingClientRect(), w = cm.offsetWidth, h = cm.offsetHeight;
+  cm.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
+  const below = r.bottom + 6 + h < window.innerHeight - 80;
+  cm.style.top = (below ? r.bottom + 6 : r.top - h - 6) + window.scrollY + 'px';
+}
+function deleteChart(c) {
+  const wasDefault = c.id === effectiveDefault(state.charts, state.settings).id;
+  if (chartTopId === c.id) chartTopId = null;
+  put('charts', { ...c, deleted: true }); // clears chartTopId first so the re-render doesn't show a deleted chart
+  if (wasDefault) putSettings({ defaultChartId: defaultIdAfterDelete() });
+  toast('Chart deleted', { label: 'Undo', fn: () => put('charts', { ...c, deleted: false }) });
+}
+function moveChart(c, dir) {
+  const grid = gridCharts(topChart()), i = grid.findIndex((g) => g.id === c.id), n = grid[i + dir];
+  if (!n) return;
+  const a = c.order, b = n.order;
+  put('charts', { ...n, order: a }, { silent: true });
+  put('charts', { ...c, order: b });
+}
+cm.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b || b.disabled) return;
+  const c = state.charts[cm.dataset.id] || null, act = b.dataset.act;
+  closeChartMenu();
+  if (act === 'save') {
+    const id = newId();
+    put('charts', { ...BUILTIN_CHART, id, order: nextOrder(state.charts), name: chartName(BUILTIN_CHART), createdAt: Date.now() }, { silent: true });
+    putSettings({ defaultChartId: id });
+    return;
+  }
+  if (!c) return;
+  if (act === 'top') { chartTopId = c.id; renderCharts(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+  else if (act === 'edit') openChartEditor(c);
+  else if (act === 'default') putSettings({ defaultChartId: c.id });
+  else if (act === 'up') moveChart(c, -1);
+  else if (act === 'down') moveChart(c, 1);
+  else if (act === 'delete') deleteChart(c);
+});
+$('#view-charts').addEventListener('click', (e) => {
+  const m = e.target.closest('[data-cmenu]');
+  if (m) return openChartMenu(m.dataset.cmenu, m);
+  if (e.target.closest('[data-cedit]')) return openChartEditor(topChart());
+  if (e.target.closest('[data-cnew]')) return openChartEditor(null);
+  const card = e.target.closest('[data-cshow]');
+  if (card) { chartTopId = card.dataset.cshow; renderCharts(); window.scrollTo({ top: 0, behavior: 'smooth' }); }
+});
+document.addEventListener('click', (e) => { if (!e.target.closest('.chart-menu, [data-cmenu]')) closeChartMenu(); });
+window.addEventListener('scroll', closeChartMenu, { passive: true });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeChartMenu(); });
 
 /* ---------------- Novel dialog ---------------- */
 const nd = $('#novelDialog');
@@ -963,6 +1074,7 @@ function render() {
   applyAccent();
   if (currentView === 'library') renderLibrary();
   if (currentView === 'recap') renderRecap();
+  if (currentView === 'charts') renderCharts();
   if (currentView === 'history') renderHistory();
   if (currentView === 'settings') renderSettings();
 }
