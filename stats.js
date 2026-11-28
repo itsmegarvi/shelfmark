@@ -49,3 +49,18 @@ export function firstLogDay(logs) {
   for (const l of logs) if (!l.backfill && (first === null || l.day < first)) first = l.day;
   return first;
 }
+
+// The 7 days Mon→Sun of today's week. 'today' only while today is not yet read.
+export function weekStrip(perDay, today) {
+  const mon = addDays(today, -((parseDay(today).getDay() + 6) % 7));
+  return [...'MTWTFSS'].map((letter, i) => {
+    const day = addDays(mon, i);
+    const state = day > today ? 'future' : (perDay[day] || 0) > 0 ? 'read' : day === today ? 'today' : 'none';
+    return { day, letter, state };
+  });
+}
+
+export function streakNudge({ current, readToday, chaptersToday }) {
+  if (readToday) return { text: `✓ Read today · ${chaptersToday} chapter${chaptersToday === 1 ? '' : 's'}`, tone: 'good' };
+  return { text: current ? `Read 1 chapter today to make it ${current + 1}` : 'Read a chapter to start a streak', tone: 'accent' };
+}

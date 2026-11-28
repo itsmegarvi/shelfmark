@@ -29,3 +29,21 @@ test('DST: streak and addDays across the US fall-back day', () => {
     assert.equal(streakInfo({ '2026-10-31': 1, '2026-11-01': 1, '2026-11-02': 1 }, '2026-11-02').current, 3);
   } finally { process.env.TZ = old; }
 });
+
+import { weekStrip, streakNudge } from '../stats.js';
+test('weekStrip: Saturday, not read yet', () => {
+  const w = weekStrip({ '2026-11-23': 1, '2026-11-24': 2, '2026-11-25': 0, '2026-11-27': 4 }, '2026-11-28');
+  assert.deepEqual(w.map((d) => d.state), ['read', 'read', 'none', 'none', 'read', 'today', 'future']);
+  assert.equal(w.map((d) => d.letter).join(''), 'MTWTFSS');
+  assert.equal(w[0].day, '2026-11-23');
+});
+test('weekStrip: Sunday still belongs to the week starting Monday', () =>
+  assert.equal(weekStrip({}, '2026-11-29')[0].day, '2026-11-23'));
+test('weekStrip: read today shows as read', () =>
+  assert.equal(weekStrip({ '2026-11-28': 3 }, '2026-11-28')[5].state, 'read'));
+test('nudges', () => {
+  assert.deepEqual(streakNudge({ current: 3, readToday: true, chaptersToday: 1 }), { text: '✓ Read today · 1 chapter', tone: 'good' });
+  assert.deepEqual(streakNudge({ current: 3, readToday: true, chaptersToday: 4 }), { text: '✓ Read today · 4 chapters', tone: 'good' });
+  assert.deepEqual(streakNudge({ current: 12, readToday: false, chaptersToday: 0 }), { text: 'Read 1 chapter today to make it 13', tone: 'accent' });
+  assert.deepEqual(streakNudge({ current: 0, readToday: false, chaptersToday: 0 }), { text: 'Read a chapter to start a streak', tone: 'accent' });
+});

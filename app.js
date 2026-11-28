@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay } from './stats.js';
+import { esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, weekStrip, streakNudge } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
 const CFG_KEY = 'shelfmark:fbconfig';
@@ -195,7 +195,21 @@ const lib = { status: 'reading', source: 'all', q: '', sort: 'updated' };
 $('#search').addEventListener('input', (e) => { lib.q = e.target.value.trim().toLowerCase(); renderLibrary(); });
 $('#sort').addEventListener('change', (e) => { lib.sort = e.target.value; renderLibrary(); });
 
+function renderStreakCard() {
+  const card = $('#streakCard');
+  card.classList.toggle('hidden', !novels().length);
+  if (!novels().length) return;
+  const perDay = perDayChapters(logs()), today = dayStr();
+  const info = streakInfo(perDay, today), nudge = streakNudge(info);
+  card.setAttribute('aria-label', `Reading streak: ${info.current} days. Open calendar`);
+  card.innerHTML = `
+    <div class="streak-row"><div><span class="streak-big">🔥 ${info.current}</span> <span class="streak-meta">day streak</span></div><span class="streak-meta">Best ${info.best} ›</span></div>
+    <div class="week-strip">${weekStrip(perDay, today).map((d) => `<div class="${d.state}"><i></i>${d.letter}</div>`).join('')}</div>
+    <div class="streak-nudge ${nudge.tone}">${esc(nudge.text)}</div>`;
+}
+
 function renderLibrary() {
+  renderStreakCard();
   const all = novels();
   const statusCounts = { all: all.length };
   all.forEach((n) => (statusCounts[n.status] = (statusCounts[n.status] || 0) + 1));

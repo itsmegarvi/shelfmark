@@ -105,6 +105,19 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .hint:empty { display: none; }
 
 /* library */
+.streak-card { display: block; width: 100%; text-align: left; color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin-bottom: 10px; box-shadow: var(--shadow); }
+.streak-card.hidden { display: none; }
+.streak-row { display: flex; justify-content: space-between; align-items: baseline; }
+.streak-big { font-family: var(--serif); font-size: 22px; font-weight: 700; }
+.streak-meta { color: var(--muted); font-size: 12px; }
+.week-strip { display: flex; gap: 5px; margin-top: 8px; }
+.week-strip div { flex: 1; text-align: center; font-size: 10px; color: var(--muted); }
+.week-strip i { display: block; height: 14px; border-radius: 4px; background: var(--surface-2); margin-bottom: 2px; }
+.week-strip .read i { background: var(--accent); }
+.week-strip .today i { background: transparent; border: 1.5px dashed var(--accent); }
+.streak-nudge { margin-top: 6px; font-size: 12px; font-weight: 600; }
+.streak-nudge.accent { color: var(--accent); }
+.streak-nudge.good { color: var(--good); }
 .lib-tools { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-bottom: 10px; }
 .lib-tools select { width: auto; }
 .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; scrollbar-width: none; }
