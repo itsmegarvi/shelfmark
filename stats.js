@@ -64,3 +64,30 @@ export function streakNudge({ current, readToday, chaptersToday }) {
   if (readToday) return { text: `✓ Read today · ${chaptersToday} chapter${chaptersToday === 1 ? '' : 's'}`, tone: 'good' };
   return { text: current ? `Read 1 chapter today to make it ${current + 1}` : 'Read a chapter to start a streak', tone: 'accent' };
 }
+
+// Month grid for the streak sheet. Monday-first; `lead` blanks precede the 1st.
+export function monthCalendar(perDay, ym, today, minYm) {
+  const [y, m] = ym.split('-').map(Number);
+  const first = `${ym}-01`;
+  const lead = (parseDay(first).getDay() + 6) % 7;
+  const count = new Date(y, m, 0).getDate();
+  const chapters = (d) => perDay[d] || 0;
+  const max = Math.max(0, ...Array.from({ length: count }, (_, i) => chapters(`${ym}-${pad(i + 1)}`)));
+  let net = 0, daysRead = 0;
+  const cells = Array.from({ length: count }, (_, i) => {
+    const day = i + 1, d = `${ym}-${pad(day)}`, ch = chapters(d);
+    net += ch;
+    if (ch > 0) daysRead++;
+    return { day, d, chapters: ch, level: ch <= 0 ? 0 : ch >= max / 2 ? 2 : 1, isToday: d === today, isFuture: d > today };
+  });
+  const todayYm = today.slice(0, 7);
+  const elapsed = ym === todayYm ? Number(today.slice(8)) : count;
+  const shift = (n) => { const d = new Date(y, m - 1 + n, 1); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+  return {
+    ym, lead, cells, daysRead,
+    label: parseDay(first).toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
+    chPerDay: Math.round((Math.max(0, net) / elapsed) * 10) / 10,
+    prevYm: minYm && ym > minYm ? shift(-1) : null,
+    nextYm: ym < todayYm ? shift(1) : null,
+  };
+}

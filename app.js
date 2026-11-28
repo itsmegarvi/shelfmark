@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, weekStrip, streakNudge } from './stats.js';
+import { esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, weekStrip, streakNudge, monthCalendar } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
 const CFG_KEY = 'shelfmark:fbconfig';
@@ -196,17 +196,49 @@ $('#search').addEventListener('input', (e) => { lib.q = e.target.value.trim().to
 $('#sort').addEventListener('change', (e) => { lib.sort = e.target.value; renderLibrary(); });
 
 function renderStreakCard() {
-  const card = $('#streakCard');
-  card.classList.toggle('hidden', !novels().length);
-  if (!novels().length) return;
+  const card = $('#streakCard'), list = novels();
+  card.classList.toggle('hidden', !list.length);
+  if (!list.length) return;
   const perDay = perDayChapters(logs()), today = dayStr();
   const info = streakInfo(perDay, today), nudge = streakNudge(info);
-  card.setAttribute('aria-label', `Reading streak: ${info.current} days. Open calendar`);
+  card.setAttribute('aria-label', `Reading streak: ${info.current} ${info.current === 1 ? 'day' : 'days'}. Open calendar`);
   card.innerHTML = `
-    <div class="streak-row"><div><span class="streak-big">🔥 ${info.current}</span> <span class="streak-meta">day streak</span></div><span class="streak-meta">Best ${info.best} ›</span></div>
-    <div class="week-strip">${weekStrip(perDay, today).map((d) => `<div class="${d.state}"><i></i>${d.letter}</div>`).join('')}</div>
-    <div class="streak-nudge ${nudge.tone}">${esc(nudge.text)}</div>`;
+    <span class="streak-row"><span><span class="streak-big">🔥 ${info.current}</span> <span class="streak-meta">day streak</span></span><span class="streak-meta">Best ${info.best} ›</span></span>
+    <span class="week-strip">${weekStrip(perDay, today).map((d) => `<span class="${d.state}"><i></i>${d.letter}</span>`).join('')}</span>
+    <span class="streak-nudge ${nudge.tone}">${esc(nudge.text)}</span>`;
 }
+
+function openStreakSheet(ym) {
+  const all = logs(), perDay = perDayChapters(all), today = dayStr();
+  const info = streakInfo(perDay, today), nudge = streakNudge(info);
+  const cal = monthCalendar(perDay, ym, today, firstLogDay(all)?.slice(0, 7) ?? null);
+  $('#streakTitle').textContent = `🔥 ${info.current} day streak`;
+  const cells = cal.cells.map((c) => {
+    if (c.isFuture) return '<span class="future"></span>';
+    const title = `${new Date(c.d + 'T00:00').toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}: ${c.chapters} chapter${c.chapters === 1 ? '' : 's'}`;
+    return `<span class="${[c.level ? 'l' + c.level : '', c.isToday ? 'today' : ''].filter(Boolean).join(' ')}" title="${esc(title)}">${c.day}</span>`;
+  });
+  $('#streakBody').innerHTML = `
+    <div class="streak-nudge ${nudge.tone}">${esc(nudge.text)}</div>
+    <div class="cal-nav">
+      <button type="button" class="ghost small" data-ym="${cal.prevYm || ''}" aria-label="Previous month" ${cal.prevYm ? '' : 'disabled'}>‹</button>
+      <b>${esc(cal.label)}</b>
+      <button type="button" class="ghost small" data-ym="${cal.nextYm || ''}" aria-label="Next month" ${cal.nextYm ? '' : 'disabled'}>›</button>
+    </div>
+    <div class="cal">${[...'MTWTFSS'].map((l) => `<em>${l}</em>`).join('')}${'<span></span>'.repeat(cal.lead)}${cells.join('')}</div>
+    <div class="stats">
+      <div class="stat"><b>${info.best}</b><span>best streak</span></div>
+      <div class="stat"><b>${cal.daysRead}</b><span>days read</span></div>
+      <div class="stat"><b>${cal.chPerDay}</b><span>ch / day</span></div>
+    </div>`;
+  const dlg = $('#streakDialog');
+  if (!dlg.open) dlg.showModal();
+}
+$('#streakCard').addEventListener('click', () => openStreakSheet(dayStr().slice(0, 7)));
+$('#streakBody').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-ym]');
+  if (b && b.dataset.ym) openStreakSheet(b.dataset.ym);
+});
 
 function renderLibrary() {
   renderStreakCard();

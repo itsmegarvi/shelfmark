@@ -47,3 +47,24 @@ test('nudges', () => {
   assert.deepEqual(streakNudge({ current: 12, readToday: false, chaptersToday: 0 }), { text: 'Read 1 chapter today to make it 13', tone: 'accent' });
   assert.deepEqual(streakNudge({ current: 0, readToday: false, chaptersToday: 0 }), { text: 'Read a chapter to start a streak', tone: 'accent' });
 });
+
+import { monthCalendar } from '../stats.js';
+const pd = { '2026-11-02': 10, '2026-11-03': 5, '2026-11-04': 4, '2026-11-05': -1 };
+test('current month layout, levels and stats', () => {
+  const c = monthCalendar(pd, '2026-11', '2026-11-28', '2026-09');
+  assert.equal(c.lead, 6);                 // 1 Nov 2026 is a Sunday
+  assert.equal(c.cells.length, 30);
+  assert.deepEqual(c.cells.slice(1, 5).map((x) => x.level), [2, 2, 1, 0]);
+  assert.ok(c.cells[27].isToday && !c.cells[27].isFuture && c.cells[28].isFuture);
+  assert.equal(c.daysRead, 3);
+  assert.equal(c.chPerDay, 0.6);           // 18 / 28
+  assert.equal(c.prevYm, '2026-10');
+  assert.equal(c.nextYm, null);
+});
+test('past month: no future cells, full-month average, bounded prev', () => {
+  const c = monthCalendar({ '2026-09-30': 3 }, '2026-09', '2026-11-28', '2026-09');
+  assert.ok(c.cells.every((x) => !x.isFuture && !x.isToday));
+  assert.equal(c.chPerDay, 0.1);           // 3 / 30
+  assert.equal(c.prevYm, null);
+  assert.equal(c.nextYm, '2026-10');
+});
