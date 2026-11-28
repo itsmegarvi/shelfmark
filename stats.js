@@ -282,9 +282,39 @@ export function pieSvg(groups, colors, fmt, { mini = false, footnote = '' } = {}
 
 const TAG_FOOTNOTE = 'Novels with several tags count once per tag.';
 export function chartHtml(spec, groups, colors, { mini = false } = {}) {
-  if (!groups.length) return mini ? '<div class="muted chart-empty">No data</div>' : '<div class="empty chart-empty">Nothing logged for this chart yet</div>';
+  if (!groups.some((g) => g.value > 0)) return mini ? '<div class="muted chart-empty">No data</div>' : '<div class="empty chart-empty">Nothing logged for this chart yet</div>';
   const fmt = (v) => formatValue(spec.measure, v);
   if (spec.type === 'pie') return pieSvg(groups, colors, fmt, { mini, footnote: spec.groupBy === 'tag' ? TAG_FOOTNOTE : '' });
   if (spec.groupBy === 'month' || spec.groupBy === 'weekday') return columnsSvg(groups, fmt, { mini });
   return hbars(groups.map((g) => [g.label, g.value]), fmt, { mini });
+}
+
+/* ---------------- saved charts: starters, default, merge ---------------- */
+const starter = (id, order, spec) => ({ id, order, ...spec, from: null, to: null, filters: { status: [], source: [], tag: [] }, nameEdited: false, name: chartName(spec), createdAt: 0, updatedAt: 0 });
+export const STARTER_CHARTS = [
+  starter('starter-novels-month', 1, { measure: 'chapters', groupBy: 'novel', period: 'month', type: 'bar' }),
+  starter('starter-source-year', 2, { measure: 'words', groupBy: 'source', period: 'year', type: 'pie' }),
+  starter('starter-weekday-all', 3, { measure: 'chapters', groupBy: 'weekday', period: 'all', type: 'bar' }),
+  starter('starter-month-year', 4, { measure: 'words', groupBy: 'month', period: 'year', type: 'bar' }),
+];
+export function seedStarters(chartsMap, settings) {
+  let changed = false;
+  for (const c of STARTER_CHARTS) if (!(c.id in chartsMap)) { chartsMap[c.id] = JSON.parse(JSON.stringify(c)); changed = true; }
+  if (settings.defaultChartId === undefined) { settings.defaultChartId = 'starter-novels-month'; changed = true; }
+  return changed;
+}
+export const liveCharts = (chartsMap) => Object.values(chartsMap).filter((c) => !c.deleted).sort((a, b) => (a.order || 0) - (b.order || 0) || (a.createdAt || 0) - (b.createdAt || 0));
+export function effectiveDefault(chartsMap, settings) {
+  const live = liveCharts(chartsMap);
+  return live.find((c) => c.id === settings.defaultChartId) || live[0] || BUILTIN_CHART;
+}
+export const nextOrder = (chartsMap) => Math.max(0, ...Object.values(chartsMap).map((c) => c.order || 0)) + 1;
+export function mergeByUpdatedAt(target, incoming = []) {
+  const replaced = [];
+  for (const o of incoming) {
+    if (!o?.id) continue;
+    const cur = target[o.id];
+    if (!cur || (o.updatedAt || 0) > (cur.updatedAt || 0)) { target[o.id] = o; replaced.push(o); }
+  }
+  return replaced;
 }

@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg } from './stats.js';
+import { esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
 const CFG_KEY = 'shelfmark:fbconfig';
@@ -62,7 +62,7 @@ function applyAccent() {
   root.setProperty('--bar', isDark ? dark : light);
 }
 darkMQ.addEventListener?.('change', applyAccent);
-const KINDS = ['novels', 'logs'];
+const KINDS = ['novels', 'logs', 'charts'];
 
 /* ---------------- utils ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
@@ -80,10 +80,11 @@ function load() {
     if (s && s.novels && s.logs) {
       s.settings = { defaultWpc: 2000, sources: DEFAULT_SOURCES, updatedAt: 0, fetcherUrl: '', sampleSize: 20, ...(s.settings || {}) };
       for (const src of ['NovelCodex', 'WuxiaWorld']) if (!s.settings.sources.includes(src)) s.settings.sources = [...s.settings.sources.filter((x) => x !== 'Other'), src, 'Other'];
+      s.charts ||= {};
       return s;
     }
   } catch {}
-  return { novels: {}, logs: {}, settings: { defaultWpc: 2000, sources: DEFAULT_SOURCES, updatedAt: 0 } };
+  return { novels: {}, logs: {}, charts: {}, settings: { defaultWpc: 2000, sources: DEFAULT_SOURCES, updatedAt: 0 } };
 }
 function persist() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(state)); }
@@ -819,7 +820,7 @@ $('#testFetcher').addEventListener('click', async () => {
   catch (e) { toast('Could not reach Worker: ' + e.message); }
 });
 $('#exportBtn').addEventListener('click', () => {
-  const data = { app: 'shelfmark', version: VERSION, exportedAt: new Date().toISOString(), settings: state.settings, novels: Object.values(state.novels), logs: Object.values(state.logs) };
+  const data = { app: 'shelfmark', version: VERSION, exportedAt: new Date().toISOString(), settings: state.settings, novels: Object.values(state.novels), logs: Object.values(state.logs), charts: Object.values(state.charts) };
   download(`shelfmark-${dayStr()}.json`, JSON.stringify(data, null, 2), 'application/json');
 });
 $('#exportCsvBtn').addEventListener('click', () => {
@@ -835,11 +836,7 @@ $('#importFile').addEventListener('change', async (e) => {
     const data = JSON.parse(await f.text());
     if (!Array.isArray(data.novels) || !Array.isArray(data.logs)) throw new Error('Not a Shelfmark export');
     let changed = 0;
-    KINDS.forEach((k) => data[k].forEach((o) => {
-      if (!o?.id) return;
-      const cur = state[k][o.id];
-      if (!cur || (o.updatedAt || 0) > (cur.updatedAt || 0)) { state[k][o.id] = o; cloudPut(k, o); changed++; }
-    }));
+    KINDS.forEach((k) => mergeByUpdatedAt(state[k], data[k]).forEach((o) => { cloudPut(k, o); changed++; }));
     if (data.settings && (data.settings.updatedAt || 0) > (state.settings.updatedAt || 0)) { state.settings = { ...state.settings, ...data.settings }; cloudPutSettings(); }
     persist(); render();
     toast(`Imported ${changed} records`);
@@ -977,6 +974,7 @@ if (pendingFetcher) {
   if (/^https:\/\//i.test(u)) { state.settings = { ...state.settings, fetcherUrl: u, updatedAt: Date.now() }; persist(); setTimeout(() => toast('Auto-fetch set up from link'), 600); }
 }
 if (!novels().some((n) => n.status === 'reading')) lib.status = 'all';
+seedStarters(state.charts, state.settings) && persist();
 renderAccount();
 render();
 initFirebase();

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, rangeFor, chartName, BUILTIN_CHART, MEASURES, GROUPS } from '../stats.js';
+import { aggregate, rangeFor, chartName, BUILTIN_CHART, MEASURES, GROUPS, STARTER_CHARTS, seedStarters, liveCharts, effectiveDefault, nextOrder, mergeByUpdatedAt } from '../stats.js';
 import { novel, log } from './fixtures.mjs';
 const T = '2026-11-28'; // a Saturday
 const A = novel({ id: 'a', title: 'The Ninth Archive', author: 'K. Vale', source: 'Royal Road', status: 'reading', rating: 5, tags: ['Fantasy', 'Romance'], wpc: 2000 });
@@ -116,4 +116,54 @@ test('weekday buckets clamp at 0', () => {
 test('chartName uses an explicit today for custom defaults', () => {
   const d = (n) => new Date(2026, 5, n).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
   assert.equal(chartName({ ...BUILTIN_CHART, period: 'custom' }, '2026-06-10'), `Chapters by novel · ${d(4)} – ${d(10)}`);
+});
+
+test('seed fills an empty map', () => {
+  const charts = {}, settings = { updatedAt: 123 };
+  assert.equal(seedStarters(charts, settings), true);
+  assert.equal(Object.keys(charts).length, 4);
+  assert.ok(Object.values(charts).every((c) => c.updatedAt === 0));
+  assert.equal(settings.defaultChartId, 'starter-novels-month');
+  assert.equal(settings.updatedAt, 123);
+  assert.equal(seedStarters(charts, settings), false);
+});
+test('seed keeps tombstones', () => {
+  const charts = { 'starter-source-year': { id: 'starter-source-year', deleted: true, updatedAt: 5 } };
+  seedStarters(charts, {});
+  assert.equal(charts['starter-source-year'].deleted, true);
+  assert.equal(charts['starter-source-year'].updatedAt, 5);
+  assert.equal(Object.keys(charts).length, 4);
+});
+test('seed respects an existing default', () => {
+  const a = { defaultChartId: 'x' }, b = { defaultChartId: null };
+  seedStarters({}, a); seedStarters({}, b);
+  assert.equal(a.defaultChartId, 'x');
+  assert.equal(b.defaultChartId, null);
+});
+test('seed adds deep copies', () => {
+  const charts = {};
+  seedStarters(charts, {});
+  charts['starter-novels-month'].filters.tag.push('x');
+  assert.deepEqual(STARTER_CHARTS[0].filters.tag, []);
+});
+test('effectiveDefault', () => {
+  const charts = {};
+  seedStarters(charts, {});
+  assert.equal(effectiveDefault(charts, { defaultChartId: 'starter-weekday-all' }).id, 'starter-weekday-all');
+  charts['starter-weekday-all'].deleted = true;
+  charts['starter-novels-month'].deleted = true;
+  assert.equal(effectiveDefault(charts, { defaultChartId: 'starter-weekday-all' }).id, 'starter-source-year');
+  assert.equal(effectiveDefault({}, {}), BUILTIN_CHART);
+  assert.deepEqual(liveCharts(charts).map((c) => c.order), [2, 4]);
+});
+test('nextOrder counts deleted charts', () => {
+  assert.equal(nextOrder({ a: { order: 2 }, b: { order: 7, deleted: true } }), 8);
+  assert.equal(nextOrder({}), 1);
+});
+test('mergeByUpdatedAt tolerates missing kind', () => {
+  assert.deepEqual(mergeByUpdatedAt({}, undefined), []);
+  const t = { x: { id: 'x', updatedAt: 5 } };
+  const r = mergeByUpdatedAt(t, [{ id: 'x', updatedAt: 3 }, { id: 'y', updatedAt: 1 }, {}]);
+  assert.deepEqual(r.map((o) => o.id), ['y']);
+  assert.equal(t.x.updatedAt, 5);
 });

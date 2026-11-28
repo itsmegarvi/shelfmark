@@ -86,3 +86,10 @@ test('hbars mini: first 5 tracks, no names or values', () => {
   assert.ok(!s.includes('class="name"') && !s.includes('class="val"'));
   assert.ok(hbars(entries, fmt).includes('class="name"'));
 });
+
+test('chartHtml treats all-zero groups as empty', () => {
+  const zero = [g('Mon', 0), g('Tue', 0)];
+  assert.ok(chartHtml({ ...BUILTIN_CHART, groupBy: 'weekday', type: 'pie' }, zero, ACC.orange).includes('Nothing logged for this chart yet'));
+  assert.ok(chartHtml({ ...BUILTIN_CHART, groupBy: 'weekday', type: 'pie' }, zero, ACC.orange, { mini: true }).includes('No data'));
+  assert.ok(chartHtml(BUILTIN_CHART, zero, []).includes('Nothing logged for this chart yet'));
+});
