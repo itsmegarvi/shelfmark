@@ -228,7 +228,7 @@
       <label class="field">Link
         <input name="url" type="url" placeholder="https://…" inputmode="url" autocomplete="off">
       </label>
-      <div class="row gap wrap" style="margin-bottom:12px">
+      <div class="row gap wrap link-row" id="essayLinkRow">
         <button type="button" id="essayFetch" class="ghost small" hidden>⤓ Fetch info</button>
         <a id="essayOpen" class="link-out" target="_blank" rel="noopener" hidden>Open link ↗</a>
       </div>
@@ -249,9 +249,37 @@
       <label class="field" id="essayReadDayRow" hidden>Read on <input name="readDay" type="date"></label>
       <label class="field">Tags <span class="muted">(comma separated)</span> <input name="tags" autocomplete="off" placeholder="attention, craft"></label>
       <label class="field">Notes <textarea name="notes" rows="3"></textarea></label>
+      <section id="essayHighlights" class="hl-section" hidden>
+        <h3 class="hl-head">Highlights</h3>
+        <ul id="essayHlList" class="hl-list"></ul>
+        <button type="button" id="addEssayHl" class="ghost small">+ Add highlight</button>
+      </section>
       <div class="sheet-actions">
         <button type="button" id="deleteEssay" class="danger ghost" hidden>Delete</button>
         <button type="button" id="essayFav" class="ghost" aria-pressed="false" aria-label="Favourite">☆</button>
+        <span class="spacer"></span>
+        <button type="submit" class="primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Highlight: add, edit, link to an essay -->
+  <dialog id="highlightDialog" class="sheet">
+    <form id="highlightForm" method="dialog">
+      <div class="sheet-head">
+        <h2 id="highlightDialogTitle">Add highlight</h2>
+        <button type="button" class="ghost small" data-close>Close</button>
+      </div>
+      <input type="hidden" name="id">
+      <input type="hidden" name="essayId">
+      <p class="hint" id="hlEssayLine"></p>
+      <label class="field" id="hlPickRow">Essay
+        <select name="pick"></select>
+      </label>
+      <label class="field">Passage* <textarea name="text" rows="5" placeholder="Paste or type the passage"></textarea></label>
+      <label class="field">Note <textarea name="note" rows="2" placeholder="optional"></textarea></label>
+      <div class="sheet-actions">
+        <button type="button" id="deleteHighlight" class="danger ghost" hidden>Delete</button>
         <span class="spacer"></span>
         <button type="submit" class="primary">Save</button>
       </div>

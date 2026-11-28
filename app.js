@@ -1,5 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
-import { perDayReading, readingDays, normUrl, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays } from './essays.js';
+import { perDayReading, readingDays, normUrl, newEssay, unlinkHighlights, relinkHighlights, readMinutes, essayMatches, sortEssays, highlightMatches, sortHighlights } from './essays.js';
 import { filterOptions, distinctOrders, toggleIn, collectTags, MEASURES, GROUPS, aggregate, chartHtml, formatValue, piePalette, liveCharts, effectiveDefault, nextOrder, chartName, periodLabel, BUILTIN_CHART, esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay, rangeFor, weekStrip, streakNudge, monthCalendar, columnsSvg, seedStarters, mergeByUpdatedAt, isSupportedChart } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
@@ -202,11 +202,13 @@ let essayChip = 'toread';
 function setLibSide(side) {
   libSide = side === 'essays' ? 'essays' : 'novels';
   try { localStorage.setItem('shelfmark:libSide', libSide); } catch {}
+  // Opening the Essays side counts as discovering it. Stamped here, on the user action, never during render.
+  if (libSide === 'essays' && !state.settings.essaysIntroSeen) putSettings({ essaysIntroSeen: true });
   renderLibrary();
 }
 // The + button (and the empty-state buttons) add whatever the current side shows.
 function addForSide() {
-  if (libSide === 'essays') openEssay(null);
+  if (libSide === 'essays') { if (essayChip === 'highlights') openHighlight(null); else openEssay(null); }
   else openNovel();
 }
 $('#libSwitch').addEventListener('click', (e) => { const b = e.target.closest('[data-side]'); if (b) setLibSide(b.dataset.side); });
@@ -788,14 +790,13 @@ const ESSAY_EMPTY = {
   highlights: 'Select a passage in Chrome, tap Share → Shelfmark, and it lands here. You can also add highlights inside any essay.',
 };
 function renderEssays() {
-  // Opening the Essays side by any route counts as discovering it (once; not on every render).
-  if (!state.settings.essaysIntroSeen) { putSettings({ essaysIntroSeen: true }); return; }
   const all = liveEssays(), hls = liveHighlights();
   const counts = { toread: all.filter((e) => e.status !== 'read').length, highlights: hls.length };
   $('#essayChips').innerHTML = ESSAY_CHIPS.map(([k, label]) =>
     `<button class="chip ${essayChip === k ? 'active' : ''}" data-chip="${k}">${label}${k in counts ? `<span class="n">${counts[k]}</span>` : ''}</button>`).join('');
-  const none = !all.length && !hls.length;
   const hl = essayChip === 'highlights';
+  // On the Highlights chip its own empty line wins; the two-way empty state is for the other chips.
+  const none = !hl && !all.length && !hls.length;
   $('#essayEmpty').hidden = !none;
   $('#essayList').hidden = none || hl;
   $('#highlightList').hidden = none || !hl;
@@ -803,17 +804,27 @@ function renderEssays() {
   const textsOf = {};
   for (const h of hls) if (h.essayId) (textsOf[h.essayId] ||= []).push(h.text || '');
   if (hl) {
-    const shown = hls.filter((h) => !lib.q || [h.text, h.note, state.essays[h.essayId]?.title].join(' ').toLowerCase().includes(lib.q))
-      .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-    // Placeholder rows: the real Highlights view replaces this.
-    $('#highlightList').innerHTML = shown.length ? shown.map((h) => `<li class="essay-card"><div class="essay-main">${esc(h.text)}</div></li>`).join('')
-      : `<li class="empty">${esc(hls.length ? 'Nothing here for that search.' : ESSAY_EMPTY.highlights)}</li>`;
+    $('#highlightList').innerHTML = renderHighlights(hls);
     return;
   }
   const inChip = all.filter((e) => (essayChip === 'toread' ? e.status !== 'read' : essayChip === 'read' ? e.status === 'read' : e.fav));
   const list = sortEssays(inChip.filter((e) => essayMatches(e, lib.q, textsOf[e.id])), essayChip);
   $('#essayList').innerHTML = list.length ? list.map(essayCard).join('')
     : `<li class="empty">${esc(lib.q && inChip.length ? 'Nothing here for that search.' : ESSAY_EMPTY[essayChip])}</li>`;
+}
+const dayLabel = (ms) => (ms ? new Date(ms).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '');
+const essayOf = (h) => { const e = h.essayId && state.essays[h.essayId]; return e && !e.deleted ? e : null; };
+function renderHighlights(hls = liveHighlights()) {
+  const shown = sortHighlights(hls.filter((h) => highlightMatches(h, lib.q, essayOf(h)?.title)));
+  if (!shown.length) return `<li class="empty">${esc(hls.length ? 'Nothing here for that search.' : ESSAY_EMPTY.highlights)}</li>`;
+  return shown.map((h) => `<li class="essay-card hl-item" data-id="${h.id}">
+    <div class="hl-main" data-hopen="${h.id}">
+      <blockquote class="hl-quote">${esc(h.text)}</blockquote>
+      <div class="novel-meta"><span>${esc(essayOf(h)?.title || 'Not linked')}</span>${h.createdAt ? `<span>${esc(dayLabel(h.createdAt))}</span>` : ''}</div>
+      ${h.note ? `<div class="hl-note">${esc(h.note)}</div>` : ''}
+    </div>
+    <button class="hl-more" data-hmore="${h.id}" aria-label="More" aria-haspopup="menu">⋯</button>
+  </li>`).join('');
 }
 function essayCard(e) {
   const min = readMinutes(e.words);
@@ -830,6 +841,15 @@ function essayCard(e) {
 $('#essayChips').addEventListener('click', (e) => {
   const c = e.target.closest('[data-chip]');
   if (c) { essayChip = c.dataset.chip; renderLibrary(); }
+});
+$('#highlightList').addEventListener('click', (e) => {
+  const more = e.target.closest('[data-hmore]');
+  if (more) return openHighlightMenu(more.dataset.hmore, more);
+  const op = e.target.closest('[data-hopen]');
+  if (!op) return;
+  const h = state.highlights[op.dataset.hopen];
+  if (!h) return;
+  if (essayOf(h)) openEssay(h.essayId); else openHighlight(h.id);
 });
 $('#essayList').addEventListener('click', (e) => {
   const fav = e.target.closest('[data-fav]');
@@ -884,6 +904,7 @@ function updateEssayLinks() {
   $('#essayFetch').hidden = !(fetcher() && isHttp(u));
   const a = $('#essayOpen');
   a.hidden = !isHttp(u);
+  $('#essayLinkRow').hidden = $('#essayFetch').hidden && a.hidden;
   if (isHttp(u)) a.href = u; else a.removeAttribute('href');
 }
 function updateEssayReadRow() {
@@ -911,6 +932,8 @@ function openEssay(id) {
   $('#essayFetchStatus').textContent = '';
   updateEssayReadRow();
   updateEssayLinks();
+  hlUndoId = null;
+  renderEssayHighlights();
   if (!ed.open) ed.showModal();
   if (!e) ef.url.focus();
 }
@@ -979,6 +1002,122 @@ $('#deleteEssay').addEventListener('click', () => {
   ed.close();
   deleteEssay(id);
 });
+
+/* ---- Highlights: sheet, in-essay section, menu ---- */
+const hd = $('#highlightDialog');
+const hf = $('#highlightForm');
+let hlUndoId = null; // a highlight just deleted from inside the essay sheet, offered back inline (the toast sits under the dialog backdrop)
+function openHighlight(id, { essayId = null, text = '' } = {}) {
+  const h = id ? state.highlights[id] : null;
+  const linked = h ? essayOf(h) : (essayId && state.essays[essayId] && !state.essays[essayId].deleted ? state.essays[essayId] : null);
+  hf.reset();
+  $('#highlightDialogTitle').textContent = h ? 'Edit highlight' : 'Add highlight';
+  $('#deleteHighlight').hidden = !h;
+  hf.id.value = h?.id || '';
+  hf.essayId.value = linked?.id || '';
+  hf.text.value = h ? h.text : text;
+  hf.note.value = h?.note || '';
+  $('#hlEssayLine').textContent = linked ? `From ${linked.title}` : '';
+  $('#hlPickRow').hidden = !!linked;
+  if (!linked) {
+    const opts = sortEssays(liveEssays(), 'toread').map((e) => `<option value="${e.id}">${esc(e.title + (e.site ? ' · ' + e.site : ''))}</option>`);
+    hf.pick.innerHTML = `<option value="">Leave unlinked</option>${opts.join('')}`;
+    hf.pick.value = '';
+  }
+  if (!hd.open) hd.showModal();
+  if (!h) hf.text.focus();
+}
+function saveHighlight() {
+  const id = hf.id.value;
+  const prev = id ? state.highlights[id] : null;
+  const text = hf.text.value.trim();
+  if (!text) return hf.text.focus();
+  const essayId = (!$('#hlPickRow').hidden ? hf.pick.value : hf.essayId.value) || null;
+  const data = { text, note: hf.note.value.trim(), essayId };
+  const rec = prev ? { ...prev, ...data } : { id: newId(), url: null, createdAt: Date.now(), ...data };
+  hd.close();
+  put('highlights', rec);
+  renderEssayHighlights();
+  if (!ed.open) toast(prev ? 'Saved' : 'Highlight saved');
+}
+hf.addEventListener('submit', (e) => { e.preventDefault(); saveHighlight(); });
+$('#deleteHighlight').addEventListener('click', () => {
+  const id = hf.id.value;
+  if (!id) return;
+  hd.close();
+  deleteHighlight(id, { inSheet: ed.open });
+});
+// Soft delete with undo. Inside the essay sheet the undo is an inline row instead of a toast.
+function deleteHighlight(id, { inSheet = false } = {}) {
+  const h = state.highlights[id];
+  if (!h || h.deleted) return;
+  put('highlights', { ...h, deleted: true });
+  if (inSheet) { hlUndoId = id; renderEssayHighlights(); return; }
+  toast('Highlight deleted', { label: 'Undo', fn: () => undeleteHighlight(id) });
+}
+function undeleteHighlight(id) {
+  const h = state.highlights[id];
+  if (!h) return;
+  const { deleted, ...rest } = h;
+  put('highlights', rest);
+  if (hlUndoId === id) hlUndoId = null;
+  renderEssayHighlights();
+}
+async function copyHighlight(id) {
+  const h = state.highlights[id];
+  if (!h) return;
+  try { await navigator.clipboard.writeText(h.text); toast('Copied'); } catch { toast('Copy failed'); }
+}
+// The essay sheet's own list: this essay's highlights plus + Add highlight. Hidden until the essay exists.
+function renderEssayHighlights() {
+  const id = ef.id.value;
+  $('#essayHighlights').hidden = !id;
+  if (!id) return;
+  const list = sortHighlights(liveHighlights().filter((h) => h.essayId === id));
+  const undo = hlUndoId && state.highlights[hlUndoId]?.deleted ? `<li class="hl-undo"><span>Highlight deleted</span><button type="button" data-hundo="${hlUndoId}">Undo</button></li>` : '';
+  $('#essayHlList').innerHTML = undo + list.map((h) => `<li>
+    <div class="hl-main" data-hedit="${h.id}">
+      <blockquote class="hl-quote">${esc(h.text)}</blockquote>
+      ${h.note ? `<div class="hl-note">${esc(h.note)}</div>` : ''}
+    </div>
+    <div class="hl-row-actions"><button type="button" data-hcopy="${h.id}">Copy</button><button type="button" class="danger" data-hdel="${h.id}">Delete</button></div>
+  </li>`).join('');
+}
+$('#essayHlList').addEventListener('click', (e) => {
+  const t = (a) => e.target.closest(`[${a}]`)?.getAttribute(a);
+  if (t('data-hcopy')) return copyHighlight(t('data-hcopy'));
+  if (t('data-hdel')) return deleteHighlight(t('data-hdel'), { inSheet: true });
+  if (t('data-hundo')) return undeleteHighlight(t('data-hundo'));
+  if (t('data-hedit')) openHighlight(t('data-hedit'));
+});
+$('#addEssayHl').addEventListener('click', () => { if (ef.id.value) openHighlight(null, { essayId: ef.id.value }); });
+
+// The ⋯ menu on a Highlights row: Copy, Delete. Same pattern as the chart and +1 menus.
+const hm = document.createElement('div');
+hm.className = 'quick-menu chart-menu hidden';
+hm.setAttribute('role', 'menu');
+document.body.appendChild(hm);
+function closeHighlightMenu() { hm.classList.add('hidden'); hm.dataset.id = ''; }
+function openHighlightMenu(id, anchor) {
+  if (hm.dataset.id === id && !hm.classList.contains('hidden')) return closeHighlightMenu();
+  hm.dataset.id = id;
+  hm.innerHTML = '<button role="menuitem" data-act="copy">Copy</button><button role="menuitem" data-act="delete" class="danger-item">Delete</button>';
+  hm.classList.remove('hidden');
+  const r = anchor.getBoundingClientRect(), w = hm.offsetWidth, h = hm.offsetHeight;
+  hm.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + 'px';
+  const below = r.bottom + 6 + h < window.innerHeight - 80;
+  hm.style.top = (below ? r.bottom + 6 : r.top - h - 6) + window.scrollY + 'px';
+}
+hm.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const id = hm.dataset.id;
+  closeHighlightMenu();
+  if (b.dataset.act === 'copy') copyHighlight(id); else deleteHighlight(id);
+});
+document.addEventListener('click', (e) => { if (!e.target.closest('.quick-menu, [data-hmore]')) closeHighlightMenu(); });
+window.addEventListener('scroll', closeHighlightMenu, { passive: true });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeHighlightMenu(); });
 
 /* ---------------- Log dialog ---------------- */
 const ld = $('#logDialog');

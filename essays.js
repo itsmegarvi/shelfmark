@@ -82,3 +82,10 @@ export const essayMatches = (e, q, texts = []) => !q
 export const sortEssays = (list, chip) => [...list].sort(chip === 'read'
   ? (a, b) => String(b.readDay || '').localeCompare(String(a.readDay || '')) || (b.addedAt || 0) - (a.addedAt || 0)
   : (a, b) => (b.addedAt || 0) - (a.addedAt || 0));
+
+// Search on the Highlights chip. q is already lower-cased; matches the quote, the note and the essay's title.
+export const highlightMatches = (h, q, essayTitle = '') => !q
+  || [h.text, h.note, essayTitle].filter(Boolean).join(' ').toLowerCase().includes(q);
+
+// Newest first. Returns a new array.
+export const sortHighlights = (list) => [...list].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));

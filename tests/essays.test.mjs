@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normUrl, parseShare, showEssaysIntro, essayReads, unlinkHighlights, relinkHighlights, newEssay, perDayReading, readingDays } from '../essays.js';
+import { normUrl, parseShare, showEssaysIntro, essayReads, unlinkHighlights, relinkHighlights, newEssay, perDayReading, readingDays, highlightMatches, sortHighlights } from '../essays.js';
 import { perDayChapters } from '../stats.js';
 import { log } from './fixtures.mjs';
 
@@ -137,5 +137,19 @@ test('sortEssays: read by readDay desc, others by addedAt desc; input untouched'
   assert.deepEqual(sortEssays(list, 'toread').map((x) => x.id), ['b', 'c', 'a']);
   assert.deepEqual(sortEssays(list, 'fav').map((x) => x.id), ['b', 'c', 'a']);
   assert.deepEqual(sortEssays(list, 'read').map((x) => x.id), ['c', 'a', 'b']);
+  assert.deepEqual(list.map((x) => x.id), ['a', 'b', 'c']);
+});
+test('highlightMatches: quote, note, essay title; empty query matches', () => {
+  const h = { text: 'Attention is generosity', note: 'use in talk' };
+  assert.ok(highlightMatches(h, 'generosity', 'Some essay'));
+  assert.ok(highlightMatches(h, 'in talk', ''));
+  assert.ok(highlightMatches(h, 'some ess', 'Some essay'));
+  assert.ok(!highlightMatches(h, 'zzz', 'Some essay'));
+  assert.ok(highlightMatches({ text: 'x' }, '', undefined));
+  assert.ok(!highlightMatches({ text: 'x' }, 'undefined', undefined));
+});
+test('sortHighlights: newest first, input untouched', () => {
+  const list = [{ id: 'a', createdAt: 1 }, { id: 'b', createdAt: 3 }, { id: 'c' }];
+  assert.deepEqual(sortHighlights(list).map((x) => x.id), ['b', 'a', 'c']);
   assert.deepEqual(list.map((x) => x.id), ['a', 'b', 'c']);
 });
