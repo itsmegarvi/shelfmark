@@ -42,7 +42,8 @@ You need Chrome on Android and a Google account. You also need a free Cloudflare
 ## Essays, blogs & highlights
 Shelfmark isn't only for novels. The **Novels | Essays** switch at the top of Library flips between them.
 - **Save by link:** on the Essays side tap **+** and paste the link. If Auto-fetch is set up, tap **Fetch info** to fill in the title, author and length.
-- **Save from Chrome's share menu:** in Chrome on Android, tap **Share → Shelfmark** on any page to save it. Install Shelfmark to your home screen first. If Shelfmark isn't in the share menu yet, reinstall it, or wait up to a day for Chrome to refresh the app.
+- **Save from the share menu:** on Android, tap **Share → Shelfmark** on any page to save it. If you only see a few apps, tap **More**. Install Shelfmark to your home screen first, and **do the install from Chrome** (**⋮ → Install app**). Brave, Firefox and most other browsers only add a shortcut, and a shortcut can't receive shares. Once it's installed through Chrome, you can share to it from any browser, Brave included. If Shelfmark isn't in the share menu yet, reinstall it, or wait up to a day for Chrome to refresh the app.
+- **Switching browsers or reinstalling?** Each browser keeps its own copy of your library *and its own sync setup*. A new install doesn't show **Sign in with Google** until it's connected to your Firebase project. To connect it, open **Settings → Copy setup link** in the browser that still has sync and open that link in the new one. You can also paste your Firebase config again (Firebase console → ⚙ Project settings → Your apps → Config). Then tap **Sign in with Google** and your synced library comes back. With no sync, move your library with **Export JSON** in the old browser and **Import JSON** in the new one. On Android, uninstalling the home-screen app can also clear its data, so export or make sure you're signed in first.
 - **Highlights:** select text on a page and share it to Shelfmark to keep the passage. You can also add highlights inside an essay. They're all on the **Highlights** list.
 - **Favourites:** tap **★** on an essay to find it again under **★ Favourites**.
 - **Recap and Charts:** the **Novels · Essays · All** switch shows novels, essays, or both together.
@@ -98,7 +99,7 @@ Use console.firebase.google.com. It's on the free Spark plan, so you don't need 
 2. Under **Cloud sync setup**, paste the config and tap **Save & connect**.
 3. Under **Auto-fetch**, paste the Worker URL and tap **Save**, then **Test**.
 4. Tap **Sign in with Google**. The dot at the top turns green when sync is on.
-5. In Chrome, tap **⋮ → Install app** (or **Add to Home screen**). Shelfmark now opens like a normal app and works offline.
+5. In Chrome, tap **⋮ → Install app**. If you only see **Add to Home screen**, choose **Install**, not "Create shortcut". Shelfmark now opens like a normal app with no address bar, works offline, and shows up in the share menu.
 
 **Another device:** go to **Settings** and tap **Copy setup link**, then open the link on the other device and sign in. The link carries both your Firebase config and your Worker URL.
 
