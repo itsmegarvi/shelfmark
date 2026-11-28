@@ -1,0 +1,12 @@
+{
+  "name": "shelfmark-smoke",
+  "private": true,
+  "description": "Headless-browser smoke test run by the PR checks. Not part of the app.",
+  "type": "module",
+  "scripts": {
+    "smoke": "node smoke.mjs"
+  },
+  "dependencies": {
+    "playwright-core": "1.48.2"
+  }
+}
