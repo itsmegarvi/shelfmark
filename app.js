@@ -1,4 +1,5 @@
 import { firebaseConfig as fileConfig } from './firebase-config.js';
+import { esc, pad, dayStr, parseDay, addDays, daysBetween, num, compact, PERIODS, hbars, perDayChapters, streakInfo, firstLogDay } from './stats.js';
 
 /* Firebase config: file → setup link (#setup=…) → pasted in Settings (localStorage) */
 const CFG_KEY = 'shelfmark:fbconfig';
@@ -66,16 +67,7 @@ const KINDS = ['novels', 'logs'];
 /* ---------------- utils ---------------- */
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
-const pad = (n) => String(n).padStart(2, '0');
-const dayStr = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const parseDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
-const addDays = (s, n) => { const d = parseDay(s); d.setDate(d.getDate() + n); return dayStr(d); };
-const daysBetween = (a, b) => Math.round((parseDay(b) - parseDay(a)) / 86400000);
-const nf = new Intl.NumberFormat();
-const num = (n) => nf.format(Math.round(n || 0));
-const compact = (n) => new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n || 0);
 const int = (v) => { const n = parseInt(v, 10); return Number.isFinite(n) ? n : null; };
 const clean = (o) => JSON.parse(JSON.stringify(o));
 const prettyDay = (s) => parseDay(s).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: s.slice(0, 4) === String(new Date().getFullYear()) ? undefined : 'numeric' });
@@ -565,10 +557,6 @@ lf.addEventListener('submit', (e) => {
 });
 
 /* ---------------- Recap ---------------- */
-const PERIODS = [
-  ['week', 'This week'], ['month', 'This month'], ['lastmonth', 'Last month'],
-  ['30d', 'Last 30 days'], ['year', 'This year'], ['all', 'All time'], ['custom', 'Custom'],
-];
 let period = 'month';
 function periodRange(p) {
   const today = dayStr();
@@ -622,14 +610,7 @@ function computeRecap(from, to, allTime) {
 
   return { from, to, chapters, words, backfillCh, top, bySource, tags, perDay, activeDays, longest, completed, started, spanDays, inRangeCh: chapters - backfillCh };
 }
-function currentStreak() {
-  const days = new Set(logs().filter((l) => !l.backfill && l.chapters > 0).map((l) => l.day));
-  let d = dayStr();
-  if (!days.has(d)) d = addDays(d, -1);
-  let s = 0;
-  while (days.has(d)) { s++; d = addDays(d, -1); }
-  return s;
-}
+const currentStreak = () => streakInfo(perDayChapters(logs()), dayStr()).current;
 function chartSvg(r) {
   const span = daysBetween(r.from, r.to) + 1;
   let buckets = [];
@@ -660,10 +641,6 @@ function chartSvg(r) {
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Chapters over time">
     <line class="grid" x1="0" x2="${W}" y1="${H - padB}" y2="${H - padB}"/>
     <text class="axis" x="0" y="10">${max} ch</text>${bars}</svg>`;
-}
-function hbars(entries, fmt) {
-  const max = Math.max(1, ...entries.map((e) => e[1]));
-  return `<div class="hbars">${entries.map(([name, v]) => `<div class="hbar"><span class="name">${esc(name)}</span><span class="val">${fmt(v)}</span><div class="track"><i style="width:${(v / max) * 100}%"></i></div></div>`).join('')}</div>`;
 }
 function renderRecap() {
   $('#periodChips').innerHTML = PERIODS.map(([k, l]) => `<button class="chip ${period === k ? 'active' : ''}" data-p="${k}">${l}</button>`).join('');
