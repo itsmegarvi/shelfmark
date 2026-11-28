@@ -114,6 +114,32 @@ try {
     check(errors.length === 0, `no page errors (${errors.join(' | ') || 'none'})`);
     await context.close();
   }
+
+  console.log('5. Sharing a chapter of a tracked novel logs progress and never touches settings');
+  {
+    const { page, context, errors } = await newPage();
+    await boot(page);
+    const before = await page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('shelfmark:v1') || '{}');
+      s.novels = s.novels || {}; s.logs = s.logs || {}; s.settings = s.settings || {};
+      s.novels.smoke = { id: 'smoke', title: 'Smoke Novel', url: 'https://www.royalroad.com/fiction/999/smoke-novel', source: 'Royal Road', status: 'reading', chaptersRead: 3, totalChapters: 100, tags: [], updatedAt: 1 };
+      localStorage.setItem('shelfmark:v1', JSON.stringify(s));
+      return s.settings.updatedAt ?? null;
+    });
+    const share = 'https://www.royalroad.com/fiction/999/smoke-novel/chapter/1234567/chapter-5-the-gate';
+    await boot(page, `${base}?url=${encodeURIComponent(share)}&title=${encodeURIComponent('Chapter 5 – The Gate')}`);
+    await page.waitForTimeout(800);
+    const after = await page.evaluate(() => {
+      const s = JSON.parse(localStorage.getItem('shelfmark:v1') || '{}');
+      const logs = Object.values(s.logs || {}).filter((l) => l.novelId === 'smoke' && !l.deleted);
+      return { read: s.novels?.smoke?.chaptersRead, logs: logs.length, settingsUpdatedAt: s.settings?.updatedAt ?? null };
+    });
+    check(after.read === 5, `"now on chapter 5" is logged (chaptersRead ${after.read})`);
+    check(after.logs === 1, `one log entry is written (${after.logs})`);
+    check(after.settingsUpdatedAt === before, 'settings are not written by a share');
+    check(errors.length === 0, `no page errors (${errors.join(' | ') || 'none'})`);
+    await context.close();
+  }
 } catch (e) {
   failures.push(`smoke run crashed: ${e.stack || e}`);
   console.error(e);
