@@ -225,7 +225,7 @@ function openStreakSheet(ym) {
       <b>${esc(cal.label)}</b>
       <button type="button" class="ghost small" data-ym="${cal.nextYm || ''}" aria-label="Next month" ${cal.nextYm ? '' : 'disabled'}>›</button>
     </div>
-    <div class="cal">${[...'MTWTFSS'].map((l) => `<em>${l}</em>`).join('')}${'<span></span>'.repeat(cal.lead)}${cells.join('')}</div>
+    <div class="cal">${[...'MTWTFSS'].map((l) => `<em>${l}</em>`).join('')}${'<span class="pad"></span>'.repeat(cal.lead)}${cells.join('')}</div>
     <div class="stats">
       <div class="stat"><b>${info.best}</b><span>best streak</span></div>
       <div class="stat"><b>${cal.daysRead}</b><span>days read</span></div>

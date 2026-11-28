@@ -284,4 +284,4 @@ dialog form { padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
 .cal span.l1 { background: color-mix(in srgb, var(--accent) 45%, var(--surface)); color: var(--text); }
 .cal span.l2 { background: var(--accent); color: var(--surface); }
 .cal span.today { outline: 1.5px dashed var(--text); outline-offset: -3px; }
-.cal span.future { background: transparent; }
+.cal span.future, .cal span.pad { background: transparent; }
